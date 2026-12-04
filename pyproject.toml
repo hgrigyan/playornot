@@ -1,0 +1,9 @@
+[project]
+name = "playornot"
+version = "0.1.0"
+description = "A VAE that learns your taste in Steam games by asking the right questions"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

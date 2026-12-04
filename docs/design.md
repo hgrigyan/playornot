@@ -1,0 +1,117 @@
+# PlayOrNot: design
+
+## The idea
+
+Train a variational autoencoder (VAE) on Steam reviews. It places each player in a "taste space" as a cloud: the centre is the best guess of their taste, and the width is how unsure the model is.
+
+**Main question:** which way of choosing questions learns a player's taste fastest?
+
+**Second question:** can we predict *hate-play*, meaning games someone plays a lot and still gives a thumbs down?
+
+This is a learning project. Beating simple baselines is a goal, but an honest result is worth more than a good-looking one.
+
+## Data
+
+- [Game Recommendations on Steam](https://www.kaggle.com/datasets/antonkozyriev/game-recommendations-on-steam): 41.2M reviews, up to December 2022.
+- [Steam Games Dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset): fills in missing tags.
+
+Preparation (`src/playornot/preprocess.py`):
+
+1. Split the players: 80% train, 10% validation, 10% test. This comes first, so that every choice below uses training players only.
+2. Remove what is not a game: everything Steam itself lists under a software genre, plus a short hand-checked list (`manual/not_games.csv`). Player tags are too noisy for this. Filtering on software-like tags would also remove 64 real games, such as *Five Nights at Freddy's 4*. Games with a typical playtime near 0 are removed too.
+3. Keep the 5,000 most reviewed games, then players with at least 10 reviews among them.
+4. Mark "played a lot": **at least twice the median playtime of that game, in its top 25%, and at least 2 hours** (Steam's refund limit).
+   - Twice the median alone is too easy for online games: 39% of VRChat players reach it.
+   - The top 25% alone is too easy for story games: 7 hours of *To the Moon*, which takes about 5.
+5. Number each player's reviews from oldest to newest. Reviews from the same day get a random order.
+6. Merge tags in this order: Kaggle, second source, hand-written (`manual/game_tags.csv`, 18 games).
+
+Result: 617,001 players, 5,000 games, 12.4M reviews. 15.6% are thumbs down and 2.0% are hate-play.
+
+### What is hidden from the model when we test it
+
+The players in the test group are strangers to the model. For each of them we show the older reviews and **hide the latest 20%**.
+
+We first planned to hide a random 20%. That lets the model see the future: for 93% of the hidden reviews, it would also see something the same player reviewed later. With a simple "similar games" recommender, random hiding finds 20.8% of the hidden games (Recall@20) and hiding the latest finds only 13.0%. We report both, so the difference is visible.
+
+| | Hide the latest (main result) | Hide at random (shown next to it) |
+|---|---|---|
+| Question it answers | What will this player do next? | Can we fill the gaps in what we know? |
+| Good | Matches real use, no peeking at the future | Covers all periods, and is less affected by new releases and changing taste |
+| Bad | Harder: 35% of the hidden reviews are about games that were not out yet when the visible ones ended | Too optimistic |
+
+*Training* still hides reviews at random, because the model has to practise on many different incomplete pictures of a player.
+
+**Tags are never used for training.** They are only for colouring the map and the genre test below, so their order does not affect the model. For the map, each game gets its first tag that is a real genre (387 games start with "Free to Play", which says nothing about taste).
+
+## Model
+
+```
+liked games + disliked games + games with a hidden opinion + number of reviews
+    -> encoder -> mu, sigma -> sample z -> decoder
+    -> for every game: play it?  like it?  play it a lot?
+```
+
+- **Show a random subset of a player's reviews, and score the decoder on that same subset,** adding up the loss over the reviews. Few reviews are weak evidence and should give a wide cloud. Scoring on all reviews would make the model equally confident after 2 and 20 reviews.
+- **Some thumbs are hidden at random,** so the model learns what "played, opinion unknown" means. The live demo uses this for "I haven't played it, but I'd like to".
+- The KL term is phased in gradually, and we log it for each dimension to catch collapse.
+
+### Tuning
+
+Random search over the **like weight**, the KL weight, the size of z, layer size, learning rate and dropout.
+
+Losses cannot be compared between different like weights, because the weight changes the loss itself. Every trial is therefore judged by the same outside measure:
+
+- **Score:** how well the model predicts a validation player's hidden thumbs after seeing 5 of their older reviews (log loss, unweighted). The hidden ones are the latest 20%, as in the test.
+- **Limit:** play predictions (Recall@20) may be at most 5% worse than with like weight 1.
+
+First many short trials on a sample of players, then the best few on all players. Test players are used once, at the very end.
+
+## Experiments
+
+**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. Scores are averaged per player, so a few very active players do not decide the result. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.82 ROC-AUC: combining game and player averages scored 0.818 in an early check with the latest 20% hidden.
+
+**2. Is the uncertainty real?** The cloud should shrink as reviews are added, and confident predictions should be right more often. We repeat this after tuning, because a high like weight can cause overconfidence.
+
+**3. Question strategies.** For test players with at least 20 reviews, hide the latest 30% for scoring and ask up to 10 questions about the older ones.
+
+| Strategy | Rule |
+|---|---|
+| Random | Any game |
+| Popular | The most reviewed game not asked yet |
+| Popular and divisive | Well known *and* splits opinions |
+| Nearest, then jump | See below |
+| Disagreement | The game on which samples from the cloud disagree most |
+
+*Nearest, then jump:* start with the most popular game. After a like, ask about the closest game not asked yet. After a dislike, jump: take the games the model still expects the player to like, and pick the one with the highest
+
+```
+score = λ · (how well it fits what they liked) − (1 − λ) · (similarity to the closest game they disliked)
+```
+
+This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf) (Carbonell and Goldstein, 1998), which was made for search results and text summaries.
+
+- λ near 1 stays close to what they liked. A small λ jumps far away from what they disliked.
+- The original subtracts similarity to *everything already shown*. We subtract similarity to *disliked* games only, because after a like we want to stay close.
+- The authors advise starting with a small λ (0.3) to look around, then a larger one (0.7) to focus. We try that as well as fixed values, and choose on validation players.
+- Their evidence is limited: a pilot with five students, and text instead of games. We treat it as an idea to test, not as proof.
+
+**The winner is decided now:** the strategy that best predicts hidden thumbs after 5 questions. The full curve from 0 to 10 is shown too.
+
+**4. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
+
+**5. Finale.** A taste map, a blend between two players, and a live question session.
+
+## If the VAE loses
+
+Spend at most one evening improving it, then report the result as it is. The other experiments still stand.
+
+## Known limits
+
+- "Play" means "played and reviewed". A missing review does not mean a game was not played.
+- The data leaves out playtimes over 1,000 hours, so the most extreme hate-players are missing.
+- Hours include play after the review, so hate-play does not say which came first.
+- Popularity here is not popularity on Steam. Counter-Strike has only 3% of its reviews in this data.
+- Only players with 10 or more reviews are used, about 4% of all reviewers. The results describe enthusiasts, not everyone on Steam.
+- "I'd like to play it" cannot be tested, as there are no wishlists in the data. It is used only in the live demo.
+- Questions can also be chosen with simpler probabilistic models, such as [matrix factorization](https://discovery-pp.ucl.ac.uk/1401363/1/ir0422-zhao_ucl.pdf). A comparison with one is a good extension.

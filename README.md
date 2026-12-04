@@ -2,34 +2,54 @@
 
 Can a model learn your taste in games from a few questions, and warn you about the games you will sink hours into and still hate?
 
-PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places each player in a "taste space", knows how unsure it is about them, and uses that to choose what to ask next.
+PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places each player in a "taste space", knows how unsure it is about them, and uses that to choose what to ask next. The full plan is in [docs/design.md](docs/design.md).
 
-## Status
+## Roadmap
 
 - [x] Explore the data: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb)
-- [ ] Clean and split the data
-- [ ] Simple baselines
-- [ ] VAE
+- [x] Fill in missing tags, clean and split the data
+- [ ] Simple baselines and a plain autoencoder
+- [ ] VAE, with the like weight and other settings tuned by random search
+- [ ] Check that the uncertainty is real (again after tuning)
+- [ ] **Reminder, right after the VAE is trained and before drawing the map:** genre test. Can a small classifier guess a game's tags only from where the VAE placed it?
 - [ ] Question experiment
-- [ ] Live demo
+- [ ] Taste map and live demo
 
 ## Get the data
 
-The data is [Game Recommendations on Steam](https://www.kaggle.com/datasets/antonkozyriev/game-recommendations-on-steam) (CC0). It is a 692 MB download and 2.2 GB unpacked, so it is not in this repository. From the project folder:
+Two public datasets are used. They are too big for this repository, so download them from the project folder:
 
 ```bash
-mkdir -p data/download data/raw
+mkdir -p data/download data/raw data/raw_tags
+
+# Reviews: https://www.kaggle.com/datasets/antonkozyriev/game-recommendations-on-steam (CC0, 692 MB)
 curl -L -o data/download/archive.zip "https://www.kaggle.com/api/v1/datasets/download/antonkozyriev/game-recommendations-on-steam"
 unzip data/download/archive.zip -d data/raw
+
+# Tags: https://huggingface.co/datasets/FronkonGames/steam-games-dataset (MIT, 401 MB)
+curl -L -o data/raw_tags/games.csv "https://huggingface.co/datasets/FronkonGames/steam-games-dataset/resolve/main/games.csv"
 ```
 
 ## Run it
 
-Written with Python 3.14. The EDA notebook needs about 10 GB of free memory and takes around 3 minutes.
+Written with Python 3.14.
 
 ```bash
 pip install -r requirements.txt
-jupyter lab
+python -m pytest                                  # run the tests
+PYTHONPATH=src python -m playornot.preprocess     # about 2 minutes, writes data/processed
+jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
 ```
+
+In PowerShell, run `$env:PYTHONPATH = "src"` first and leave out the `PYTHONPATH=src` part.
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `src/playornot` | The code |
+| `tests` | Tests for the code and the hand-written files |
+| `manual` | Hand-checked lists: 12 entries that are not games, and tags for 18 games |
+| `notebooks` | Notebooks with their outputs |
 
 See [docs/AI_USAGE.md](docs/AI_USAGE.md) for how AI was used in this project.
