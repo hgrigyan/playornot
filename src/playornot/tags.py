@@ -4,27 +4,45 @@ import csv
 import pandas as pd
 
 
-def read_second_source(path):
-    """Read {app_id: [tags]} from the FronkonGames CSV, skipping games without tags.
+# Steam's own genres for things that are not games. The store sets these, not the players.
+SOFTWARE_GENRES = {
+    "Accounting", "Animation & Modeling", "Audio Production", "Design & Illustration", "Education", "Game Development",
+    "Photo Editing", "Software Training", "Utilities", "Video Production", "Web Publishing",
+}
+
+
+def _read_column(path, name):
+    """Read {app_id: [values]} from one comma-separated column of the FronkonGames CSV.
 
     Its header glues "Discount" and "DLC count" into one name, which shifts every later
     column by one. We repair that, then insist that every row lines up.
     """
-    tags = {}
+    found = {}
     with open(path, encoding="utf-8", newline="") as f:
         rows = csv.reader(f)
         header = next(rows)
         if "DiscountDLC count" in header:
             i = header.index("DiscountDLC count")
             header[i:i + 1] = ["Discount", "DLC count"]
-        id_col, tag_col = header.index("AppID"), header.index("Tags")
+        id_col, value_col = header.index("AppID"), header.index(name)
         for row in rows:
             if len(row) != len(header):
                 raise ValueError(f"expected {len(header)} values but got {len(row)} in the row for app {row[id_col]}")
-            found = [t.strip() for t in row[tag_col].split(",") if t.strip()]
-            if found:
-                tags[int(row[id_col])] = found
-    return tags
+            found[int(row[id_col])] = [v.strip() for v in row[value_col].split(",") if v.strip()]
+    return found
+
+
+def read_second_source(path):
+    """Read {app_id: [tags]}, skipping games without tags."""
+    return {app_id: tags for app_id, tags in _read_column(path, "Tags").items() if tags}
+
+
+def official_software(path):
+    """Everything that Steam itself lists under a software genre.
+
+    Player tags are too noisy for this: Five Nights at Freddy's 4 is tagged "Animation & Modeling".
+    """
+    return {app_id for app_id, genres in _read_column(path, "Genres").items() if SOFTWARE_GENRES & set(genres)}
 
 
 def read_manual_tags(path):

@@ -3,7 +3,7 @@ import csv
 import pandas as pd
 import pytest
 
-from playornot.tags import merge_tags, read_manual_tags, read_second_source
+from playornot.tags import merge_tags, official_software, read_manual_tags, read_second_source
 
 # The real file has this broken header: "Discount" and "DLC count" are glued together,
 # so every row has one more value than the header has names.
@@ -29,6 +29,15 @@ def test_second_source_refuses_rows_that_do_not_line_up(tmp_path):
     path = write_csv(tmp_path / "games.csv", [BROKEN_HEADER, ["730", "Counter-Strike", "0", "Action", "FPS"]])
     with pytest.raises(ValueError, match="expected 6 values"):
         read_second_source(path)
+
+
+def test_official_software_uses_steams_genres_and_not_player_tags(tmp_path):
+    path = write_csv(tmp_path / "games.csv", [
+        BROKEN_HEADER,
+        ["365670", "Blender", "0", "0", "Animation & Modeling,Video Production", "Software"],
+        ["388090", "Five Nights at Freddy's 4", "0", "0", "Action,Indie", "Horror,Animation & Modeling"],
+    ])
+    assert official_software(path) == {365670}
 
 
 def test_manual_tags_are_split_into_lists(tmp_path):

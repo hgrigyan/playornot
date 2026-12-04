@@ -1,51 +1,8 @@
 app_id,title,reason
-431960,Wallpaper Engine,software
-629520,Soundpad,software
-365670,Blender,software
-384300,CPUCores :: Maximize Your FPS,software
 223850,3DMark,software
-431730,Aseprite,software
-1366800,Crosshair X,software
-1905180,OBS Studio,software
-363890,RPG Maker MV,software
-920490,Driver Booster for Steam,software
-400040,ShareX,software
-1447430,小黑盒加速器,software
 1118310,RetroArch,software
-268850,EVGA Precision X1,software
-786520,SAO Utils: Beta,software
-1068820,OVR Toolkit,software
-1325860,VTube Studio,software
-388080,Borderless Gaming,software
-616720,Live2DViewerEX,software
-220700,RPG Maker VX Ace,software
-266310,GameGuru Classic,software
-682130,Discord Bot Maker,software
-1787090,MyDockFinder,software
-280680,Krita,software
-1325400,VEGAS Pro 18 Edit Steam Edition,software
-367670,Controller Companion,software
-404790,Godot Engine,software
-1009850,OVR Advanced Settings,software
-1486350,VRoid Studio v1.19.0,software
-1364390,Animaze by FaceRig,software
 1588530,Dungeon Alchemist,software
-257400,Fuse,software
-1204050,Pixel Studio - pixel art editor,software
-327140,Tilt Brush,software
-228180,Action! - Gameplay Recording and Streaming,software
-1477830,HudSight - custom crosshair overlay,software
-1010800,Wallpaper Maker （造物主视频桌面）,software
-908520,fpsVR,software
-966610,FPS Monitor – hardware in-game & desktop overlays,software
-665300,Stream Avatars,software
-1278480,Smart Game Booster,software
-592260,Dungeon Painter Studio,software
-1634680,Ficket: 追剧引擎,software
-382110,Virtual Desktop,software
-248170,Clickteam Fusion 2.5,software
 365720,Skyrim Script Extender (SKSE),software
-993090,Lossless Scaling,software
 420000,Home Design 3D,software
 457550,Bigscreen Beta,software
 348250,Google Earth VR,software
@@ -54,4 +11,3 @@ app_id,title,reason
 374570,Kung Fury,film
 633030,Oats Studios - Volume 1,film
 207080,Indie Game: The Movie,film
-1368950,VTuber Maker,software
