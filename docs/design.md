@@ -83,7 +83,18 @@ First many short trials on a sample of players, then the best few on all players
 | Nearest, then jump | See below |
 | Disagreement | The game on which samples from the cloud disagree most |
 
-*Nearest, then jump:* start with the most popular game. After a like, ask about the closest game not asked yet. After a dislike, look at the games the model still expects the player to like, and pick the one **farthest from what they disliked**. This is the idea behind [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf). How far to jump is one number, tuned on validation players.
+*Nearest, then jump:* start with the most popular game. After a like, ask about the closest game not asked yet. After a dislike, jump: take the games the model still expects the player to like, and pick the one with the highest
+
+```
+score = λ · (how well it fits what they liked) − (1 − λ) · (similarity to the closest game they disliked)
+```
+
+This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf) (Carbonell and Goldstein, 1998), which was made for search results and text summaries.
+
+- λ near 1 stays close to what they liked. A small λ jumps far away from what they disliked.
+- The original subtracts similarity to *everything already shown*. We subtract similarity to *disliked* games only, because after a like we want to stay close.
+- The authors advise starting with a small λ (0.3) to look around, then a larger one (0.7) to focus. We try that as well as fixed values, and choose on validation players.
+- Their evidence is limited: a pilot with five students, and text instead of games. We treat it as an idea to test, not as proof.
 
 **The winner is decided now:** the strategy that best predicts hidden thumbs after 5 questions. The full curve from 0 to 10 is shown too.
 
