@@ -17,15 +17,32 @@ This is a learning project. Beating simple baselines is a goal, but an honest re
 
 Preparation (`src/playornot/preprocess.py`):
 
-1. Remove software and films, using a hand-checked list (`manual/not_games.csv`), and games with a typical playtime near 0.
-2. Keep the 5,000 most reviewed games, then players with at least 10 reviews among them.
-3. Split by player: 80% train, 10% validation, 10% test.
-4. Mark "played a lot": **at least twice the median playtime of that game, and at least 2 hours** (Steam's refund limit). Medians come from training players only.
-5. Merge tags in this order: Kaggle, second source, hand-written (`manual/game_tags.csv`, 18 games).
+1. Split the players: 80% train, 10% validation, 10% test. This comes first, so that every choice below uses training players only.
+2. Remove what is not a game: everything Steam itself lists under a software genre, plus a short hand-checked list (`manual/not_games.csv`). Player tags are too noisy for this. Filtering on software-like tags would also remove 64 real games, such as *Five Nights at Freddy's 4*. Games with a typical playtime near 0 are removed too.
+3. Keep the 5,000 most reviewed games, then players with at least 10 reviews among them.
+4. Mark "played a lot": **at least twice the median playtime of that game, in its top 25%, and at least 2 hours** (Steam's refund limit).
+   - Twice the median alone is too easy for online games: 39% of VRChat players reach it.
+   - The top 25% alone is too easy for story games: 7 hours of *To the Moon*, which takes about 5.
+5. Number each player's reviews from oldest to newest. Reviews from the same day get a random order.
+6. Merge tags in this order: Kaggle, second source, hand-written (`manual/game_tags.csv`, 18 games).
 
-Result: 617,023 players, 5,000 games, 12.4M reviews. 15.5% are thumbs down and 2.5% are hate-play.
+Result: 617,001 players, 5,000 games, 12.4M reviews. 15.6% are thumbs down and 2.0% are hate-play.
 
-**Tags are never used for training.** They are only for cleaning, colouring the map, and the genre test below.
+### What is hidden from the model when we test it
+
+The players in the test group are strangers to the model. For each of them we show the older reviews and **hide the latest 20%**.
+
+We first planned to hide a random 20%. That lets the model see the future: for 93% of the hidden reviews, it would also see something the same player reviewed later. With a simple "similar games" recommender, random hiding finds 20.8% of the hidden games (Recall@20) and hiding the latest finds only 13.0%. We report both, so the difference is visible.
+
+| | Hide the latest (main result) | Hide at random (shown next to it) |
+|---|---|---|
+| Question it answers | What will this player do next? | Can we fill the gaps in what we know? |
+| Good | Matches real use, no peeking at the future | Covers all periods, and is less affected by new releases and changing taste |
+| Bad | Harder: 35% of the hidden reviews are about games that were not out yet when the visible ones ended | Too optimistic |
+
+*Training* still hides reviews at random, because the model has to practise on many different incomplete pictures of a player.
+
+**Tags are never used for training.** They are only for colouring the map and the genre test below, so their order does not affect the model. For the map, each game gets its first tag that is a real genre (387 games start with "Free to Play", which says nothing about taste).
 
 ## Model
 
@@ -45,24 +62,24 @@ Random search over the **like weight**, the KL weight, the size of z, layer size
 
 Losses cannot be compared between different like weights, because the weight changes the loss itself. Every trial is therefore judged by the same outside measure:
 
-- **Score:** how well the model predicts a validation player's hidden thumbs after seeing 5 of their reviews (log loss, unweighted).
+- **Score:** how well the model predicts a validation player's hidden thumbs after seeing 5 of their older reviews (log loss, unweighted). The hidden ones are the latest 20%, as in the test.
 - **Limit:** play predictions (Recall@20) may be at most 5% worse than with like weight 1.
 
 First many short trials on a sample of players, then the best few on all players. Test players are used once, at the very end.
 
 ## Experiments
 
-**1. Prediction.** Show 80% of a test player's reviews and predict the rest. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.825 ROC-AUC, from combining game and player averages in an early check.
+**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. Scores are averaged per player, so a few very active players do not decide the result. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.825 ROC-AUC, from combining game and player averages in an early check.
 
 **2. Is the uncertainty real?** The cloud should shrink as reviews are added, and confident predictions should be right more often. We repeat this after tuning, because a high like weight can cause overconfidence.
 
-**3. Question strategies.** For test players with at least 20 reviews, hide 30% for scoring and ask up to 10 questions from the rest.
+**3. Question strategies.** For test players with at least 20 reviews, hide the latest 30% for scoring and ask up to 10 questions about the older ones.
 
 | Strategy | Rule |
 |---|---|
 | Random | Any game |
 | Popular | The most reviewed game not asked yet |
-| Popular and divisive | Well known *and* splits opinions, a strong simple method in earlier research |
+| Popular and divisive | Well known *and* splits opinions |
 | Nearest, then jump | See below |
 | Disagreement | The game on which samples from the cloud disagree most |
 
@@ -84,6 +101,6 @@ Spend at most one evening improving it, then report the result as it is. The oth
 - The data leaves out playtimes over 1,000 hours, so the most extreme hate-players are missing.
 - Hours include play after the review, so hate-play does not say which came first.
 - Popularity here is not popularity on Steam. Counter-Strike has only 3% of its reviews in this data.
-- Games were chosen using all players' reviews, including test players. This affects only which games are in the project, not the predictions.
+- Only players with 10 or more reviews are used, about 4% of all reviewers. The results describe enthusiasts, not everyone on Steam.
 - "I'd like to play it" cannot be tested, as there are no wishlists in the data. It is used only in the live demo.
 - Questions can also be chosen with simpler probabilistic models, such as [matrix factorization](https://discovery-pp.ucl.ac.uk/1401363/1/ir0422-zhao_ucl.pdf). A comparison with one is a good extension.

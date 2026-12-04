@@ -37,7 +37,7 @@ Written with Python 3.14.
 ```bash
 pip install -r requirements.txt
 python -m pytest                                  # run the tests
-PYTHONPATH=src python -m playornot.preprocess     # about 1 minute, writes data/processed
+PYTHONPATH=src python -m playornot.preprocess     # about 2 minutes, writes data/processed
 jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
 ```
 
@@ -49,7 +49,7 @@ In PowerShell, run `$env:PYTHONPATH = "src"` first and leave out the `PYTHONPATH
 |---|---|
 | `src/playornot` | The code |
 | `tests` | Tests for the code and the hand-written files |
-| `manual` | Hand-checked lists: what is not a game, and tags for 18 games |
+| `manual` | Hand-checked lists: 12 entries that are not games, and tags for 18 games |
 | `notebooks` | Notebooks with their outputs |
 
 See [docs/AI_USAGE.md](docs/AI_USAGE.md) for how AI was used in this project.
