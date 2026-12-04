@@ -1,0 +1,12 @@
+# Data is downloaded from Kaggle, never committed
+data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Model weights
+checkpoints/
+*.pt
