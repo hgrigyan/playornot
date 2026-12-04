@@ -25,13 +25,13 @@ class Processed:
 
 def drop_repeat_reviews(reviews):
     """If a player reviewed a game twice, keep the latest review."""
-    return reviews.sort_values("date", kind="stable").drop_duplicates(["user_id", "app_id"], keep="last")
+    return reviews.sort_values("date", kind="stable", ignore_index=True).drop_duplicates(["user_id", "app_id"], keep="last")
 
 
 def select_games(reviews, n_games, excluded):
     """The most reviewed games, without excluded ones and games nobody really plays."""
     stats = reviews.groupby("app_id")["hours"].agg(["size", "median"])
-    stats = stats[(stats["median"] >= MIN_TYPICAL_HOURS) & ~stats.index.isin(list(excluded))]
+    stats = stats[(stats["median"] >= MIN_TYPICAL_HOURS) & ~stats.index.isin(excluded)]
     return stats.sort_values("size", ascending=False, kind="stable").index[:n_games]
 
 
@@ -42,20 +42,19 @@ def keep_active_players(reviews, min_reviews):
 
 def split_players(players, seed):
     """Put each player in train (80%), val (10%) or test (10%)."""
-    order = np.random.default_rng(seed).permutation(np.sort(np.asarray(players)))
+    order = np.random.default_rng(seed).permutation(np.sort(players))
     n_small = len(order) // 10
     split = np.full(len(order), "train", dtype=object)
     split[:n_small] = "test"
     split[n_small:2 * n_small] = "val"
-    return pd.Series(split, index=order, name="split")
+    return pd.Series(split, index=order)
 
 
 def hour_limits(reviews):
     """Hours needed to count as "played a lot".
 
     Twice the typical playtime *and* in the top 25% for that game, and never below the refund limit.
-    Twice the median alone is too easy for online games (39% of VRChat players reach it), and the
-    top 25% alone is too easy for story games (7 hours of a 5 hour game).
+    The reasons are in docs/design.md.
     """
     hours = reviews.groupby("app_id")["hours"]
     return np.maximum(2 * hours.median(), hours.quantile(0.75)).clip(lower=REFUND_HOURS).rename("hour_limit")
@@ -83,43 +82,35 @@ def hide_reviews(reviews, share, how, seed=0):
     "random" hides any of them. It is easier, because the model can see reviews from after a hidden one.
     """
     if how == "latest":
-        position = reviews["turn"]
+        order = reviews["turn"]
     elif how == "random":
         order = pd.Series(np.random.default_rng(seed).random(len(reviews)), index=reviews.index)
-        position = order.groupby(reviews["player"]).rank(method="first") - 1
     else:
         raise ValueError(f"how must be 'latest' or 'random', not {how!r}")
-    total = reviews.groupby("player")["turn"].transform("size")
-    n_hidden = np.floor(share * total + 1e-9)   # the tiny number guards against 0.7 * 10 = 6.999...
-    return position >= total - n_hidden
+    by_player = order.groupby(reviews["player"])
+    return by_player.rank(ascending=False) <= np.floor(share * by_player.transform("size"))
 
 
 def preprocess(reviews, excluded, n_games=N_GAMES, min_reviews=MIN_REVIEWS, seed=0):
     reviews = drop_repeat_reviews(reviews)
 
-    # Split first. Everything we learn from the data below uses training players only.
+    # Split first. The games and hour limits below are learned from training players only.
     split = split_players(reviews["user_id"].unique(), seed)
-    training_players = split.index[split == "train"]
+    reviews["training"] = reviews["user_id"].isin(split.index[split == "train"])
 
-    games = select_games(reviews[reviews["user_id"].isin(training_players)], n_games, excluded)
+    games = select_games(reviews[reviews["training"]], n_games, excluded)
     reviews = keep_active_players(reviews[reviews["app_id"].isin(games)], min_reviews)
-    limits = hour_limits(reviews[reviews["user_id"].isin(training_players)]).reindex(games)
+    limits = hour_limits(reviews[reviews["training"]]).reindex(games)
     if limits.isna().any():
         raise ValueError(f"{limits.isna().sum()} games have no reviews from training players")
 
-    reviews = add_turns(add_indices(reviews, games), seed)
-    table = pd.DataFrame({
-        "player": reviews["player"],
-        "game": reviews["game"],
-        "turn": reviews["turn"],
-        "date": reviews["date"],
-        "liked": reviews["is_recommended"],
-        "a_lot": reviews["hours"] >= reviews["app_id"].map(limits),
-        "hours": reviews["hours"],
-    }).sort_values(["player", "turn"], ignore_index=True)
-    user_ids = np.unique(reviews["user_id"])
-    players = pd.DataFrame({"user_id": user_ids, "split": split.loc[user_ids].to_numpy()})
-    return Processed(table, players, pd.DataFrame({"app_id": games, "hour_limit": limits.to_numpy()}))
+    reviews = add_turns(add_indices(reviews, games), seed).rename(columns={"is_recommended": "liked"})
+    reviews["a_lot"] = reviews["hours"] >= reviews["app_id"].map(limits)
+    table = reviews[["player", "game", "turn", "date", "liked", "a_lot", "hours"]]
+
+    players = pd.DataFrame({"user_id": np.unique(reviews["user_id"])})
+    players["split"] = players["user_id"].map(split)
+    return Processed(table.sort_values(["player", "turn"], ignore_index=True), players, limits.reset_index())
 
 
 def main(root=Path(".")):
@@ -130,15 +121,15 @@ def main(root=Path(".")):
         dtype={"app_id": "int32", "is_recommended": "bool", "hours": "float32", "user_id": "int32"},
         parse_dates=["date"],
     )
-    second_source = root / "data" / "raw_tags" / "games.csv"
-    excluded = official_software(second_source) | set(pd.read_csv(root / "manual" / "not_games.csv")["app_id"])
+    second_tags, genres = read_second_source(root / "data" / "raw_tags" / "games.csv")
+    excluded = official_software(genres) | set(pd.read_csv(root / "manual" / "not_games.csv")["app_id"])
     result = preprocess(reviews, excluded)
 
     info = pd.read_csv(raw / "games.csv", parse_dates=["date_release"]).set_index("app_id")[["title", "date_release"]]
     original = pd.read_json(raw / "games_metadata.json", lines=True).set_index("app_id")["tags"]
     tags = merge_tags(
         original.loc[result.games["app_id"]],
-        read_second_source(second_source),
+        second_tags,
         read_manual_tags(root / "manual" / "game_tags.csv"),
     )
     games = result.games.join(info, on="app_id").join(tags, on="app_id")

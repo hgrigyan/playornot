@@ -1,62 +1,56 @@
-"""Game tags, used to clean the data and colour the taste map. Never used for training."""
+"""Find out what each entry on Steam is, from two kinds of labels.
+
+Genres are set by the store. We use them to remove software.
+Tags are written by players. We use them only for the taste map and the genre test, never for
+cleaning (they call real games software) and never for training.
+"""
 import csv
 
 import pandas as pd
 
-
-# Steam's own genres for things that are not games. The store sets these, not the players.
 SOFTWARE_GENRES = {
     "Accounting", "Animation & Modeling", "Audio Production", "Design & Illustration", "Education", "Game Development",
     "Photo Editing", "Software Training", "Utilities", "Video Production", "Web Publishing",
 }
 
 
-def _read_column(path, name):
-    """Read {app_id: [values]} from one comma-separated column of the FronkonGames CSV.
+def read_second_source(path):
+    """Read the FronkonGames CSV. Returns two dictionaries: {app_id: [tags]} and {app_id: [genres]}.
 
     Its header glues "Discount" and "DLC count" into one name, which shifts every later
     column by one. We repair that, then insist that every row lines up.
     """
-    found = {}
+    tags, genres = {}, {}
     with open(path, encoding="utf-8", newline="") as f:
         rows = csv.reader(f)
         header = next(rows)
         if "DiscountDLC count" in header:
             i = header.index("DiscountDLC count")
             header[i:i + 1] = ["Discount", "DLC count"]
-        id_col, value_col = header.index("AppID"), header.index(name)
         for row in rows:
             if len(row) != len(header):
-                raise ValueError(f"expected {len(header)} values but got {len(row)} in the row for app {row[id_col]}")
-            found[int(row[id_col])] = [v.strip() for v in row[value_col].split(",") if v.strip()]
-    return found
+                raise ValueError(f"line {rows.line_num}: expected {len(header)} values but got {len(row)}")
+            entry = dict(zip(header, row))
+            for found, column in [(tags, "Tags"), (genres, "Genres")]:
+                found[int(entry["AppID"])] = [v.strip() for v in entry[column].split(",") if v.strip()]
+    return tags, genres
 
 
-def read_second_source(path):
-    """Read {app_id: [tags]}, skipping games without tags."""
-    return {app_id: tags for app_id, tags in _read_column(path, "Tags").items() if tags}
-
-
-def official_software(path):
-    """Everything that Steam itself lists under a software genre.
-
-    Player tags are too noisy for this: Five Nights at Freddy's 4 is tagged "Animation & Modeling".
-    """
-    return {app_id for app_id, genres in _read_column(path, "Genres").items() if SOFTWARE_GENRES & set(genres)}
+def official_software(genres):
+    """The ids of everything that Steam itself lists under a software genre."""
+    return {app_id for app_id, names in genres.items() if SOFTWARE_GENRES & set(names)}
 
 
 def read_manual_tags(path):
     """Read {app_id: [tags]} from our hand-written file (tags separated by ';')."""
     table = pd.read_csv(path)
-    return {int(a): t.split(";") for a, t in zip(table["app_id"], table["tags"])}
+    return {app_id: tags.split(";") for app_id, tags in zip(table["app_id"], table["tags"])}
 
 
 def merge_tags(original, second, manual):
     """Fill empty tag lists from the second source first, then from our own labels."""
-    tags, source = [], []
+    rows = []
     for app_id, own in original.items():
-        options = [("kaggle", own), ("second source", second.get(app_id)), ("manual", manual.get(app_id))]
-        name, chosen = next(((n, t) for n, t in options if t), ("none", []))
-        tags.append(list(chosen))
-        source.append(name)
-    return pd.DataFrame({"tags": tags, "tag_source": source}, index=original.index)
+        options = [(own, "kaggle"), (second.get(app_id), "second source"), (manual.get(app_id), "manual")]
+        rows.append(next((option for option in options if option[0]), ([], "none")))
+    return pd.DataFrame(rows, columns=["tags", "tag_source"], index=original.index)

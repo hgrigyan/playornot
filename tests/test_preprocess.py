@@ -8,6 +8,7 @@ from playornot.preprocess import (
     hide_reviews,
     hour_limits,
     keep_active_players,
+    main,
     preprocess,
     select_games,
     split_players,
@@ -110,6 +111,14 @@ def test_hiding_the_latest_never_hides_something_older_than_what_is_shown():
     assert (table[hidden].groupby("player")["turn"].min() > table[~hidden].groupby("player")["turn"].max()).all()
 
 
+def test_hiding_the_latest_works_when_some_reviews_are_already_gone():
+    table = played([20] * 50)
+    rest = table[~hide_reviews(table, share=0.5, how="random")]
+    hidden = hide_reviews(rest, share=0.2, how="latest")
+    assert hidden.groupby(rest["player"]).sum().eq(2).all()
+    assert (rest[hidden].groupby("player")["turn"].min() > rest[~hidden].groupby("player")["turn"].max()).all()
+
+
 def test_hiding_at_random_hides_just_as_many_but_mixes_old_and_new():
     table = played([10] * 300)
     hidden = hide_reviews(table, share=0.2, how="random", seed=0)
@@ -139,10 +148,9 @@ def test_test_players_never_influence_which_games_are_chosen():
     reviews = synthetic_reviews()
     before = preprocess(reviews, excluded=set(), n_games=6, min_reviews=3)
     test_players = split_players(reviews["user_id"].unique(), seed=0).loc[lambda s: s == "test"].index
-    # Test players suddenly all review a brand new game, and stop reviewing the old favourites.
-    new_game = make_reviews([(p, 99, True, 50) for p in test_players for _ in range(1)])
-    flood = pd.concat([reviews[~(reviews["user_id"].isin(test_players) & (reviews["app_id"] == before.games["app_id"][0]))], new_game])
-    after = preprocess(flood, excluded=set(), n_games=6, min_reviews=3)
+    # Test players stop reviewing the top game. If they counted, it would drop out of the top 6.
+    changed = reviews[~(reviews["user_id"].isin(test_players) & (reviews["app_id"] == before.games["app_id"][0]))]
+    after = preprocess(changed, excluded=set(), n_games=6, min_reviews=3)
     assert list(after.games["app_id"]) == list(before.games["app_id"])
 
 
@@ -157,6 +165,53 @@ def test_result_tables_fit_together():
     assert (out.reviews["a_lot"] == (out.reviews["hours"] >= limit)).all()
 
 
-def test_every_player_still_has_enough_reviews_at_the_end():
-    out = preprocess(synthetic_reviews(), excluded=set(), n_games=6, min_reviews=6)
-    assert out.reviews["player"].value_counts().min() >= 6
+def test_players_with_too_few_reviews_are_dropped():
+    reviews = synthetic_reviews()
+    reviews = reviews[(reviews["user_id"] >= 50) | (reviews["app_id"] < 4)]   # players 0 to 49 keep only 4 reviews
+    out = preprocess(reviews, excluded=set(), n_games=12, min_reviews=6)
+    assert set(out.players["user_id"]) == set(range(50, 200))
+
+
+def test_every_output_row_matches_the_review_it_came_from():
+    reviews = synthetic_reviews()
+    out = preprocess(reviews, excluded=set(), n_games=12, min_reviews=5)
+    found = out.reviews.assign(user_id=out.players["user_id"].to_numpy()[out.reviews["player"]], app_id=out.games["app_id"].to_numpy()[out.reviews["game"]])
+    both = reviews.merge(found, on=["user_id", "app_id"], suffixes=("_raw", ""))
+    assert len(both) == len(reviews)
+    assert (both["liked"] == both["is_recommended"]).all()
+    assert (both["hours"] == both["hours_raw"]).all()
+    assert (both["date"] == both["date_raw"]).all()
+
+
+def test_reaching_the_hour_limit_exactly_counts_as_a_lot():
+    reviews = make_reviews([(p, 10, True, 2 if p % 5 == 0 else 1) for p in range(20)])
+    out = preprocess(reviews, excluded=set(), n_games=1, min_reviews=1)
+    assert out.games["hour_limit"].item() == 2
+    assert (out.reviews["a_lot"] == (out.reviews["hours"] == 2)).all()
+
+
+def test_joined_tables_with_repeated_row_labels_are_fine():
+    reviews = synthetic_reviews()
+    joined = pd.concat([reviews[:1200], reviews[1200:].reset_index(drop=True)])
+    out, expected = (preprocess(r, excluded=set(), n_games=12, min_reviews=5) for r in (joined, reviews))
+    pd.testing.assert_frame_equal(out.reviews, expected.reviews)
+
+
+def test_main_reads_the_files_and_removes_both_kinds_of_non_games(tmp_path):
+    for folder in ("data/raw", "data/raw_tags", "manual"):
+        (tmp_path / folder).mkdir(parents=True)
+    raw, apps = tmp_path / "data" / "raw", range(1, 13)
+    reviews = make_reviews([(p, a, a % 2 == 0, 5.0) for p in range(20) for a in apps])
+    reviews.to_csv(raw / "recommendations.csv", index=False)
+    pd.DataFrame({"app_id": apps, "title": [f"Game {a}" for a in apps], "date_release": "2020-01-01"}).to_csv(raw / "games.csv", index=False)
+    pd.DataFrame({"app_id": apps, "tags": [[] if a == 3 else ["Action"] for a in apps]}).to_json(raw / "games_metadata.json", orient="records", lines=True)
+    pd.DataFrame({"AppID": apps, "Genres": ["Utilities" if a == 1 else "Action" for a in apps], "Tags": "Puzzle"}).to_csv(tmp_path / "data/raw_tags/games.csv", index=False)
+    pd.DataFrame({"app_id": [2], "title": ["Game 2"], "reason": ["film"]}).to_csv(tmp_path / "manual/not_games.csv", index=False)
+    pd.DataFrame({"app_id": [3], "title": ["Game 3"], "tags": ["RPG"]}).to_csv(tmp_path / "manual/game_tags.csv", index=False)
+
+    main(tmp_path)
+
+    games = pd.read_parquet(tmp_path / "data/processed/games.parquet").set_index("app_id")
+    assert set(games.index) == set(range(3, 13))
+    assert list(games.loc[3, "tags"]) == ["Puzzle"] and games.loc[3, "tag_source"] == "second source"
+    assert games.loc[4, "title"] == "Game 4"

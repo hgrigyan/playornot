@@ -69,7 +69,7 @@ First many short trials on a sample of players, then the best few on all players
 
 ## Experiments
 
-**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. Scores are averaged per player, so a few very active players do not decide the result. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.825 ROC-AUC, from combining game and player averages in an early check.
+**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. Scores are averaged per player, so a few very active players do not decide the result. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.82 ROC-AUC: combining game and player averages scored 0.818 in an early check with the latest 20% hidden.
 
 **2. Is the uncertainty real?** The cloud should shrink as reviews are added, and confident predictions should be right more often. We repeat this after tuning, because a high like weight can cause overconfidence.
 

@@ -22,12 +22,20 @@ def test_second_source_reads_tags_despite_the_broken_header(tmp_path):
         ["730", "Counter-Strike", "0", "1", "Action,Free To Play", "FPS,Shooter"],
         ["570", "Dota 2", "0", "0", "Strategy", ""],
     ])
-    assert read_second_source(path) == {730: ["FPS", "Shooter"]}
+    tags, genres = read_second_source(path)
+    assert tags == {730: ["FPS", "Shooter"], 570: []}
+    assert genres == {730: ["Action", "Free To Play"], 570: ["Strategy"]}
 
 
 def test_second_source_refuses_rows_that_do_not_line_up(tmp_path):
     path = write_csv(tmp_path / "games.csv", [BROKEN_HEADER, ["730", "Counter-Strike", "0", "Action", "FPS"]])
     with pytest.raises(ValueError, match="expected 6 values"):
+        read_second_source(path)
+
+
+def test_second_source_explains_a_blank_line(tmp_path):
+    path = write_csv(tmp_path / "games.csv", [BROKEN_HEADER, ["730", "Counter-Strike", "0", "1", "Action", "FPS"], []])
+    with pytest.raises(ValueError, match="line 3: expected 6 values but got 0"):
         read_second_source(path)
 
 
@@ -37,7 +45,8 @@ def test_official_software_uses_steams_genres_and_not_player_tags(tmp_path):
         ["365670", "Blender", "0", "0", "Animation & Modeling,Video Production", "Software"],
         ["388090", "Five Nights at Freddy's 4", "0", "0", "Action,Indie", "Horror,Animation & Modeling"],
     ])
-    assert official_software(path) == {365670}
+    _, genres = read_second_source(path)
+    assert official_software(genres) == {365670}
 
 
 def test_manual_tags_are_split_into_lists(tmp_path):
