@@ -1,0 +1,55 @@
+"""Turn the processed tables into the matrices the models use."""
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import scipy.sparse as sp
+
+from playornot.preprocess import hide_reviews
+
+HIDDEN_SHARE = 0.2
+
+
+@dataclass
+class Group:
+    """One group of players (train, val or test). Row i of every matrix is the same player."""
+    visible: sp.csr_matrix          # 1 where the model may see that the player reviewed the game
+    visible_thumbs: sp.csr_matrix   # same entries, value 1 for a thumbs down and 0 for a thumbs up
+    hidden: sp.csr_matrix | None    # the latest reviews, which the model must guess (None for training players)
+    hidden_player: np.ndarray       # for each hidden review: its row
+    hidden_games: np.ndarray        # ... its game
+    hidden_disliked: np.ndarray     # ... and 1 if it was a thumbs down
+
+
+def load(root=Path(".")):
+    folder = root / "data" / "processed"
+    return tuple(pd.read_parquet(folder / f"{name}.parquet") for name in ("reviews", "players", "games"))
+
+
+def _matrix(rows, games, values, n_rows, n_games):
+    """A sparse matrix that keeps entries with value 0, so that a thumbs up is not lost."""
+    order = np.lexsort((games, rows))
+    indptr = np.concatenate([[0], np.cumsum(np.bincount(rows, minlength=n_rows))])
+    return sp.csr_matrix((values[order].astype(np.float32), games[order], indptr), shape=(n_rows, n_games))
+
+
+def build_group(reviews, players, split, n_games):
+    ids = players.index[players["split"] == split].to_numpy()
+    part = reviews[reviews["player"].isin(ids)]
+    rows = np.searchsorted(ids, part["player"].to_numpy())
+    hidden = np.zeros(len(part), bool) if split == "train" else hide_reviews(part, HIDDEN_SHARE, "latest").to_numpy()
+    games, disliked = part["game"].to_numpy(), (~part["liked"]).to_numpy().astype(np.int8)
+
+    def matrix(mask, values):
+        return _matrix(rows[mask], games[mask], values[mask], len(ids), n_games)
+
+    shown, ones = ~hidden, np.ones(len(part))
+    return Group(
+        visible=matrix(shown, ones),
+        visible_thumbs=matrix(shown, disliked),
+        hidden=None if split == "train" else matrix(hidden, ones),
+        hidden_player=rows[hidden],
+        hidden_games=games[hidden],
+        hidden_disliked=disliked[hidden],
+    )

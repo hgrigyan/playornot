@@ -1,0 +1,112 @@
+"""Tune every baseline the same way on validation players, then score the best of each on test players once.
+
+Run from the project folder:  python -m playornot.run_baselines   (with src on PYTHONPATH)
+"""
+import time
+import tracemalloc
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from playornot.baselines import EASE, ImplicitALS, ItemKNN, Popularity, ThumbsMF
+from playornot.data import build_group, load
+from playornot.metrics import evaluate_ranking, player_weighted_auc
+
+TRIALS = 10
+K = 20
+
+# Each setting is (kind, low, high) or ("choice", options). "log" samples evenly on a log scale.
+SPACES = {
+    "Item-kNN": {"task": "play", "model": ItemKNN, "settings": {"neighbours": ("log_int", 10, 1000), "shrink": ("uniform", 0, 200)}},
+    "EASE": {"task": "play", "model": EASE, "settings": {"reg": ("log", 10, 100_000)}},
+    "MF (play)": {"task": "play", "model": ImplicitALS, "settings": {
+        "factors": ("choice", [16, 32, 64, 128]), "reg": ("log", 0.01, 100), "alpha": ("log", 1, 100), "iterations": ("choice", [5, 10, 15])}},
+    "Averages (MF with 0 factors)": {"task": "like", "model": ThumbsMF, "settings": {
+        "factors": ("choice", [0]), "reg": ("log", 0.1, 1000), "iterations": ("choice", [5, 10])}},
+    "MF (like)": {"task": "like", "model": ThumbsMF, "settings": {
+        "factors": ("choice", [8, 16, 32, 64]), "reg": ("log", 0.1, 1000), "iterations": ("choice", [5, 10, 15])}},
+}
+
+
+def sample(settings, rng):
+    chosen = {}
+    for name, (kind, *options) in settings.items():
+        if kind == "choice":
+            chosen[name] = options[0][rng.integers(len(options[0]))]
+        elif kind == "uniform":
+            chosen[name] = float(rng.uniform(*options))
+        else:
+            value = float(np.exp(rng.uniform(np.log(options[0]), np.log(options[1]))))
+            chosen[name] = int(round(value)) if kind == "log_int" else value
+    return chosen
+
+
+def fit(method, settings, train, gram):
+    model = SPACES[method]["model"](**settings) if method in SPACES else Popularity()
+    task = SPACES[method]["task"] if method in SPACES else "play"
+    return model.fit(train.visible_thumbs if task == "like" else train.visible, gram=gram)
+
+
+def score(method, model, group):
+    """Recall@20 for play models, player-weighted ROC-AUC for thumbs-down models."""
+    if method in SPACES and SPACES[method]["task"] == "like":
+        guesses = model.score_pairs(group.visible_thumbs, group.hidden_player, group.hidden_games)
+        return {"auc": player_weighted_auc(group.hidden_player, group.hidden_disliked, guesses)}
+    return evaluate_ranking(lambda rows, start: model.score(rows), group.visible, group.hidden, k=K)
+
+
+def main(root=Path("."), trials=TRIALS):
+    reviews, players, games = load(root)
+    train, val, test = (build_group(reviews, players, split, len(games)) for split in ("train", "val", "test"))
+    gram = (train.visible.T @ train.visible).toarray()
+    rng = np.random.default_rng(0)
+
+    tries, summary = [], []
+    for method in ["Popularity", *SPACES]:
+        candidates = [{}] if method == "Popularity" else [sample(SPACES[method]["settings"], rng) for _ in range(trials)]
+        best = None
+        for settings in candidates:
+            tracemalloc.start()
+            started = time.perf_counter()
+            model = fit(method, settings, train, gram)
+            seconds, peak = time.perf_counter() - started, tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            metric = next(iter(score(method, model, val).values()))   # recall for play models, auc for thumbs models
+            if method != "Popularity":
+                tries.append({"method": method, **{f"setting_{k}": v for k, v in settings.items()}, "val": metric, "fit_seconds": seconds})
+            print(f"{method:30} {metric:.4f}  {seconds:6.1f}s  {settings}", flush=True)
+            if best is None or metric > best["val"]:
+                best = {"val": metric, "settings": settings, "model": model, "fit_seconds": seconds, "peak_memory_gb": peak / 1e9}
+
+        result = score(method, best.pop("model"), test)
+        summary.append({"method": method, "task": SPACES.get(method, {}).get("task", "play"), **best,
+                        "test": next(iter(result.values())), "test_ndcg": result.get("ndcg")})
+
+    out = root / "results"
+    out.mkdir(exist_ok=True)
+    pd.DataFrame(tries).to_csv(out / "baseline_tuning.csv", index=False)
+    table = pd.DataFrame(summary)
+    table.to_csv(out / "baselines.csv", index=False)
+    write_markdown(table, trials, out / "baselines.md")
+    print(table.drop(columns="settings").to_string(index=False))
+
+
+def write_markdown(table, trials, path):
+    lines = [
+        "# Baseline results", "",
+        f"Each method tried {trials} random settings, chosen on validation players. Popularity has no settings.",
+        "The best setting of each was then scored once on test players, with their latest 20% of reviews hidden.", "",
+        "| Method | Predicts | Validation | Test | Test NDCG@20 | Training time | Peak memory | Best settings |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for row in table.itertuples():
+        measure = "Recall@20" if row.task == "play" else "AUC"
+        settings = ", ".join(f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.settings.items()) or "none"
+        ndcg = "" if pd.isna(row.test_ndcg) else f"{row.test_ndcg:.3f}"
+        lines.append(f"| {row.method} | {row.task} ({measure}) | {row.val:.3f} | {row.test:.3f} | {ndcg} | {row.fit_seconds:.1f} s | {row.peak_memory_gb:.2f} GB | {settings} |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

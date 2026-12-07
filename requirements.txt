@@ -7,3 +7,4 @@ jupyterlab==4.5.7
 ipykernel==7.2.0
 pyarrow==25.0.1
 pytest==9.1.1
+scikit-learn==1.9.1
