@@ -8,7 +8,8 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 
 - [x] Explore the data: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb)
 - [x] Fill in missing tags, clean and split the data
-- [ ] Simple baselines and a plain autoencoder
+- [x] Baselines, tuned the same way: [results/baselines.md](results/baselines.md)
+- [ ] Plain autoencoder
 - [ ] VAE, with the like weight and other settings tuned by random search
 - [ ] Check that the uncertainty is real (again after tuning)
 - [ ] **Reminder, right after the VAE is trained and before drawing the map:** genre test. Can a small classifier guess a game's tags only from where the VAE placed it?
@@ -38,6 +39,7 @@ Written with Python 3.14.
 pip install -r requirements.txt
 python -m pytest                                  # run the tests
 PYTHONPATH=src python -m playornot.preprocess     # about 2 minutes, writes data/processed
+PYTHONPATH=src python -m playornot.run_baselines  # about 1 hour on a CPU, writes results/
 jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
 ```
 
@@ -51,5 +53,6 @@ In PowerShell, run `$env:PYTHONPATH = "src"` first and leave out the `PYTHONPATH
 | `tests` | Tests for the code and the hand-written files |
 | `manual` | Hand-checked lists: 12 entries that are not games, and tags for 18 games |
 | `notebooks` | Notebooks with their outputs |
+| `results` | Scores of every model |
 
 See [docs/AI_USAGE.md](docs/AI_USAGE.md) for how AI was used in this project.

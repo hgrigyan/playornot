@@ -69,7 +69,24 @@ First many short trials on a sample of players, then the best few on all players
 
 ## Experiments
 
-**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. Scores are averaged per player, so a few very active players do not decide the result. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.82 ROC-AUC: combining game and player averages scored 0.818 in an early check with the latest 20% hidden.
+**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%.
+
+| Method | Predicts | What it is |
+|---|---|---|
+| Popularity | play | The most reviewed games for everyone. A sanity check only, not tuned |
+| Item-kNN | play | Games that share players with the ones you reviewed |
+| EASE | play | A linear autoencoder without a middle layer (Steck, 2019) |
+| MF (play) | play | Matrix factorization for implicit data (Hu, Koren and Volinsky, 2008) |
+| Averages | thumbs | Game effect + player effect. This is matrix factorization with 0 factors |
+| MF (like) | thumbs | Matrix factorization on thumbs up and down |
+| Plain autoencoder, VAE | both | Our models |
+
+- **Fair tuning:** every method gets the same 10 random settings tried on validation players. The best one is scored once on test players. We also report training time and memory.
+- **Play** is scored with Recall@20 and NDCG@20, averaged per player.
+- **Thumbs** are scored with ROC-AUC, where each review is weighted by 1 / (that player's number of hidden reviews), so every player counts the same. A per-player AUC is not possible, because most players have only 2 to 5 hidden reviews.
+- The scoring code is shared by all models (`src/playornot/metrics.py`), and the results are in `results/baselines.md`.
+
+This is a project about an idea, not a study of recommenders, so the baselines are measuring sticks and nothing more.
 
 **2. Is the uncertainty real?** The cloud should shrink as reviews are added, and confident predictions should be right more often. We repeat this after tuning, because a high like weight can cause overconfidence.
 
