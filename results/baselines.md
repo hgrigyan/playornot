@@ -1,0 +1,13 @@
+# Baseline results
+
+Each method tried 10 random settings, chosen on validation players. Popularity has no settings.
+The best setting of each was then scored once on test players, with their latest 20% of reviews hidden.
+
+| Method | Predicts | Validation | Test | Test NDCG@20 | Training time | Peak memory | Best settings |
+|---|---|---|---|---|---|---|---|
+| Popularity | play (Recall@20) | 0.057 | 0.054 | 0.035 | 0.0 s | 0.00 GB | none |
+| Item-kNN | play (Recall@20) | 0.144 | 0.142 | 0.081 | 0.9 s | 0.80 GB | neighbours=188, shrink=54 |
+| EASE | play (Recall@20) | 0.165 | 0.165 | 0.095 | 1.8 s | 0.80 GB | reg=343 |
+| MF (play) | play (Recall@20) | 0.138 | 0.137 | 0.076 | 124.8 s | 0.63 GB | factors=32, reg=0.081, alpha=17.6, iterations=15 |
+| Averages (MF with 0 factors) | like (AUC) | 0.822 | 0.824 |  | 14.6 s | 0.32 GB | factors=0, reg=5.77, iterations=5 |
+| MF (like) | like (AUC) | 0.810 | 0.812 |  | 77.3 s | 0.34 GB | factors=8, reg=30.3, iterations=10 |

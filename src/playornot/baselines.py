@@ -78,7 +78,6 @@ def solve_rows(indptr, indices, weights, targets, Y, base, steps, x0=None, block
     start = 0
     while start < n and k:
         end = max(start + 1, np.searchsorted(indptr, indptr[start] + block_nnz, side="right") - 1)
-        end = min(end, n)
         lo, hi = indptr[start], indptr[end]
         local = (indptr[start:end + 1] - lo).astype(np.int64)
         rows = np.repeat(np.arange(end - start), np.diff(local))
@@ -90,7 +89,7 @@ def solve_rows(indptr, indices, weights, targets, Y, base, steps, x0=None, block
         def multiply(x):
             return x @ base + per_row(w * np.einsum("ek,ek->e", x[rows], Ye))
 
-        x = X[start:end]
+        x = X[start:end]   # a view: updating x fills in X
         r = per_row(targets[lo:hi]) - multiply(x)
         p, rr = r.copy(), np.einsum("uk,uk->u", r, r)
         for _ in range(steps):
@@ -101,7 +100,6 @@ def solve_rows(indptr, indices, weights, targets, Y, base, steps, x0=None, block
             rr_new = np.einsum("uk,uk->u", r, r)
             p = r + (rr_new / np.maximum(rr, 1e-20))[:, None] * p
             rr = rr_new
-        X[start:end] = x
         start = end
     return X
 
