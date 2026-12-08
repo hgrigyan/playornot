@@ -57,7 +57,7 @@ def clustered(n_players=200, n_games=20, seed=0):
 
 
 def small_model(**changes):
-    settings = dict(hidden=32, latent=8, hide=0.3, lr=0.01, like_weight=1.0, epochs=40, batch=64, seed=0, device="cpu")
+    settings = dict(hidden=32, latent=8, hide=0.3, lr=0.01, like_weight=1.0, epochs=40, batch=64, seed=0, device="cpu", dropout=0.0, weight_decay=0.0)
     return AutoencoderModel(**{**settings, **changes})
 
 
@@ -97,3 +97,40 @@ def test_gpu_side_batches_match_slicing_the_matrix():
     assert torch.equal(rows, torch.as_tensor(np.repeat(np.arange(4), np.diff(expected.indptr))))
     assert torch.equal(cols, torch.as_tensor(expected.indices, dtype=torch.long))
     assert torch.equal(disliked, torch.as_tensor(expected.data))
+
+
+def averages(train, visible, player, game, game_prior=20, player_prior=5):
+    """The plain averages baseline, written out by hand: overall rate, adjusted for the game and for the player."""
+    logit = lambda q: np.log(q / (1 - q))
+    base = train.data.mean()
+    game_rate = (np.bincount(train.indices, train.data, train.shape[1]) + game_prior * base) / (np.bincount(train.indices, minlength=train.shape[1]) + game_prior)
+    rows = np.repeat(np.arange(visible.shape[0]), np.diff(visible.indptr))
+    player_rate = (np.bincount(rows, visible.data, visible.shape[0]) + player_prior * base) / (np.diff(visible.indptr) + player_prior)
+    return 1 / (1 + np.exp(-(logit(game_rate[game]) + logit(player_rate[player]) - logit(base))))
+
+
+def test_an_untrained_thumbs_correction_gives_exactly_the_averages():
+    train = clustered()
+    model = small_model(epochs=0).fit(train)
+    last = model.net.decoder[-1]
+    with torch.no_grad():   # silence the network's thumbs half, so only the built-in averages remain
+        last.weight[20:] = 0
+        last.bias[20:] = 0
+    visible = clustered(seed=1)
+    player = np.repeat(np.arange(visible.shape[0]), np.diff(visible.indptr))
+    game = visible.indices
+    assert np.allclose(model.score_pairs(visible, player, game), averages(train, visible, player, game), atol=1e-5)
+
+
+def test_dropout_works_in_training_and_switches_off_for_predictions():
+    model = small_model(epochs=0, dropout=0.5).fit(clustered())
+    x = make_input(clustered()[:4], hide=0.0)
+    model.net.train()
+    assert not torch.allclose(model.net(x)[0], model.net(x)[0])
+    model.net.eval()
+    assert torch.allclose(model.net(x)[0], model.net(x)[0])
+
+
+def test_weight_decay_keeps_the_weights_smaller():
+    size = lambda decay: sum(w.norm() ** 2 for w in small_model(epochs=20, weight_decay=decay).fit(clustered()).net.parameters())
+    assert size(1.0) < 0.5 * size(0.0)

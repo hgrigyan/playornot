@@ -4,14 +4,21 @@ Input  = liked games + disliked games + how many reviews were shown
 Middle = `latent` numbers that summarise the player's taste
 Output = for every game, a "will you play it?" score and a "will you give it a thumbs down?" score
 
+The thumbs-down guess starts from the plain averages baseline (how often this game is disliked,
+how critical this player is) and the network only learns a correction on top, from taste.
+
 During training some reviews are hidden at random, and the model must rebuild all of them.
 That is how it learns to predict games it cannot see.
 """
 import copy
+import math
 
 import numpy as np
 import torch
 from torch import nn
+
+GAME_PRIOR = 20     # a game's dislike rate is pulled towards the overall rate as if it had 20 extra average reviews
+PLAYER_PRIOR = 5    # the same for a player, with 5 extra reviews
 
 
 class Reviews:
@@ -38,25 +45,24 @@ def _as_batch(thumbs, device):
 
 
 def build_input(rows, cols, disliked, n_rows, n_games, hide=0.0, generator=None):
-    """Turn reviews into the model's input.
+    """Turn reviews into the model's input. Also returns, per player, how many reviews and dislikes were shown.
 
     Each shown review becomes a 1 in the liked or the disliked half, divided by sqrt(number shown),
     so that players with many reviews do not get bigger inputs. The last column is log(1 + number shown).
     """
-    cols = cols + n_games * (disliked > 0.5)
     if hide > 0:
         keep = torch.rand(len(cols), generator=generator, device=cols.device) >= hide
-        rows, cols = rows[keep], cols[keep]
+        rows, cols, disliked = rows[keep], cols[keep], disliked[keep]
     shown = torch.bincount(rows, minlength=n_rows).float()
     x = torch.zeros(n_rows, 2 * n_games + 1, device=cols.device)
-    x[rows, cols] = 1 / torch.sqrt(shown[rows])
+    x[rows, cols + n_games * (disliked > 0.5)] = 1 / torch.sqrt(shown[rows])
     x[:, -1] = torch.log1p(shown)
-    return x
+    return x, shown, torch.bincount(rows, weights=disliked, minlength=n_rows)
 
 
 def make_input(thumbs, hide, generator=None, device="cpu"):
     """build_input for a sparse matrix of thumbs (1 = thumbs down, 0 = thumbs up)."""
-    return build_input(*_as_batch(thumbs, device), thumbs.shape[0], thumbs.shape[1], hide, generator)
+    return build_input(*_as_batch(thumbs, device), thumbs.shape[0], thumbs.shape[1], hide, generator)[0]
 
 
 def batch_losses(play_logits, thumb_logits, rows, cols, disliked):
@@ -77,11 +83,13 @@ def loss_terms(play_logits, thumb_logits, target):
 
 
 class Network(nn.Module):
-    def __init__(self, n_games, hidden, latent):
+    """Dropout switches off a random share of the middle layer in training, so the model cannot memorise."""
+
+    def __init__(self, n_games, hidden, latent, dropout=0.0):
         super().__init__()
         self.n_games = n_games
-        self.encoder = nn.Sequential(nn.Linear(2 * n_games + 1, hidden), nn.Tanh(), nn.Linear(hidden, latent))
-        self.decoder = nn.Sequential(nn.Linear(latent, hidden), nn.Tanh(), nn.Linear(hidden, 2 * n_games))
+        self.encoder = nn.Sequential(nn.Linear(2 * n_games + 1, hidden), nn.Tanh(), nn.Dropout(dropout), nn.Linear(hidden, latent))
+        self.decoder = nn.Sequential(nn.Linear(latent, hidden), nn.Tanh(), nn.Dropout(dropout), nn.Linear(hidden, 2 * n_games))
 
     def forward(self, x):
         out = self.decoder(self.encoder(x))
@@ -89,8 +97,9 @@ class Network(nn.Module):
 
 
 class AutoencoderModel:
-    def __init__(self, hidden, latent, hide, lr, like_weight, epochs, batch=512, patience=3, seed=0, device=None):
+    def __init__(self, hidden, latent, hide, lr, like_weight, epochs, dropout=0.0, weight_decay=0.0, batch=512, patience=3, seed=0, device=None):
         self.hidden, self.latent, self.hide, self.lr = int(hidden), int(latent), hide, lr
+        self.dropout, self.weight_decay = dropout, weight_decay
         self.like_weight, self.epochs, self.batch, self.patience, self.seed = like_weight, int(epochs), int(batch), patience, seed
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -99,18 +108,19 @@ class AutoencoderModel:
         torch.manual_seed(self.seed)
         generator = torch.Generator(device=self.device).manual_seed(self.seed)
         reviews, (n_players, n_games) = Reviews(thumbs, self.device), thumbs.shape
-        self.net = Network(n_games, self.hidden, self.latent).to(self.device)
+        self._learn_averages(thumbs)
+        self.net = Network(n_games, self.hidden, self.latent, self.dropout).to(self.device)
         on_gpu = self.device.startswith("cuda")
         torch.backends.cuda.matmul.allow_tf32 = on_gpu   # faster GPU matrix maths, with slightly less precision
-        optimiser = torch.optim.Adam(self.net.parameters(), lr=self.lr, fused=on_gpu)
-        best, waited, self.best_epoch, best_state = -np.inf, 0, 0, None
+        optimiser = torch.optim.AdamW(self.net.parameters(), lr=self.lr, weight_decay=self.weight_decay, fused=on_gpu)
+        best, waited, self.best_epoch, self.epochs_run, best_state = -np.inf, 0, 0, 0, None
         for epoch in range(1, self.epochs + 1):
             self.net.train()
             order = torch.randperm(n_players, generator=generator, device=self.device)
             for start in range(0, n_players, self.batch):
                 rows, cols, disliked = reviews.batch(order[start:start + self.batch])
                 n_rows = min(self.batch, n_players - start)
-                play, dislike = self.net(build_input(rows, cols, disliked, n_rows, n_games, self.hide, generator))
+                play, dislike = self._forward(rows, cols, disliked, n_rows, self.hide, generator)
                 play_loss, thumbs_loss = batch_losses(play, dislike, rows, cols, disliked)
                 optimiser.zero_grad()
                 (play_loss + self.like_weight * thumbs_loss).backward()
@@ -131,11 +141,28 @@ class AutoencoderModel:
             self.net.load_state_dict(best_state)
         return self
 
+    def _learn_averages(self, thumbs):
+        """How often each game is disliked by training players, pulled towards the overall rate."""
+        self.base_rate = float(thumbs.data.mean())
+        disliked = np.bincount(thumbs.indices, thumbs.data, thumbs.shape[1])
+        reviews = np.bincount(thumbs.indices, minlength=thumbs.shape[1])
+        rate = (disliked + GAME_PRIOR * self.base_rate) / (reviews + GAME_PRIOR)
+        self.game_logit = torch.as_tensor(np.log(rate / (1 - rate)), dtype=torch.float32, device=self.device)
+
+    def _forward(self, rows, cols, disliked, n_rows, hide=0.0, generator=None):
+        """Play scores, and thumbs-down scores = averages baseline + the network's taste correction."""
+        x, shown, shown_disliked = build_input(rows, cols, disliked, n_rows, len(self.game_logit), hide, generator)
+        play, correction = self.net(x)
+        player_rate = (shown_disliked + PLAYER_PRIOR * self.base_rate) / (shown + PLAYER_PRIOR)
+        player_effect = torch.log(player_rate / (1 - player_rate)) - math.log(self.base_rate / (1 - self.base_rate))
+        return play, correction + self.game_logit + player_effect[:, None]
+
     @torch.no_grad()
     def _outputs(self, thumbs):
         self.net.eval()
         for start in range(0, thumbs.shape[0], self.batch):
-            play, dislike = self.net(make_input(thumbs[start:start + self.batch], 0.0, device=self.device))
+            part = thumbs[start:start + self.batch]
+            play, dislike = self._forward(*_as_batch(part, self.device), part.shape[0])
             yield start, play, dislike
 
     def score(self, thumbs):

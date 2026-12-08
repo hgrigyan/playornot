@@ -28,6 +28,8 @@ SPACE = {
     "hide": ("uniform", 0.1, 0.7),
     "lr": ("log", 3e-4, 3e-3),
     "like_weight": ("log", 0.1, 30),
+    "dropout": ("uniform", 0.0, 0.5),
+    "weight_decay": ("log", 1e-6, 1e-2),
 }
 
 
