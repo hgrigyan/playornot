@@ -21,6 +21,8 @@ class Group:
     hidden_player: np.ndarray       # for each hidden review: its row
     hidden_games: np.ndarray        # ... its game
     hidden_disliked: np.ndarray     # ... and 1 if it was a thumbs down
+    visible_a_lot: sp.csr_matrix    # same entries as visible: 1 if the player played that game a lot
+    hidden_a_lot: np.ndarray        # for each hidden review: 1 if it was played a lot
     visible_age: sp.csr_matrix      # same entries as visible: days between the review and the player's cut-off
     cutoff_day: np.ndarray          # per player: the day of their last visible review (days since 2010-01-01)
 
@@ -43,6 +45,7 @@ def build_group(reviews, players, split, n_games):
     rows = np.searchsorted(ids, part["player"].to_numpy())
     hidden = np.zeros(len(part), bool) if split == "train" else hide_reviews(part, HIDDEN_SHARE, "latest").to_numpy()
     games, disliked = part["game"].to_numpy(), (~part["liked"]).to_numpy().astype(np.int8)
+    a_lot = part["a_lot"].to_numpy().astype(np.int8)
     days = day_number(part["date"])
     cutoff = np.full(len(ids), np.iinfo(np.int64).min)
     np.maximum.at(cutoff, rows[~hidden], days[~hidden])
@@ -58,6 +61,8 @@ def build_group(reviews, players, split, n_games):
         hidden_player=rows[hidden],
         hidden_games=games[hidden],
         hidden_disliked=disliked[hidden],
+        visible_a_lot=matrix(shown, a_lot),
+        hidden_a_lot=a_lot[hidden],
         visible_age=matrix(shown, cutoff[rows] - days),
         cutoff_day=cutoff,
     )

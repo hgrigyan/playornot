@@ -25,7 +25,7 @@ def test_every_method_gets_the_same_number_of_tries_and_a_test_score(tmp_path):
     n_players, n_games = 300, 30
     # Games 0-9 are disliked by almost everyone, so a working thumbs model must score well above 0.5.
     rows = [(p, g, t, bool(rng.random() < (0.1 if g < 10 else 0.95))) for p in range(n_players) for t, g in enumerate(rng.choice(n_games, 12, replace=False))]
-    reviews = pd.DataFrame(rows, columns=["player", "game", "turn", "liked"]).assign(date=lambda d: pd.Timestamp("2020-01-01") + pd.to_timedelta(d["turn"] * 7, unit="D"))
+    reviews = pd.DataFrame(rows, columns=["player", "game", "turn", "liked"]).assign(a_lot=lambda d: d["turn"] % 3 == 0, date=lambda d: pd.Timestamp("2020-01-01") + pd.to_timedelta(d["turn"] * 7, unit="D"))
     players = pd.DataFrame({"user_id": range(n_players), "split": rng.choice(["train", "val", "test"], n_players, p=[0.6, 0.2, 0.2])})
     folder = tmp_path / "data" / "processed"
     folder.mkdir(parents=True)

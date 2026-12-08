@@ -62,48 +62,58 @@ def evaluate(model, group, players=None, trend=None, window=0, strength=0.0):
     return {**play, "auc": player_weighted_auc(*truth), "pr_auc": player_weighted_pr_auc(*truth)}
 
 
-def main(root=Path("."), trials=TRIALS, max_epochs=MAX_EPOCHS, device=None):
+def tune(root, name, title, model_class, space, trials, max_epochs, device, fit_inputs=lambda train: {}, describe=lambda model, val: {}):
+    """Try `trials` random settings on validation players, pick one with pick_best, score it once on test players.
+
+    fit_inputs(train) gives extra inputs for fit, and describe(model, val) extra numbers to record for each try.
+    Writes results/{name}.csv, results/{name}_tuning.csv and results/{name}.md.
+    """
     reviews, players, games = load(root)
     train, val, test = (build_group(reviews, players, split, len(games)) for split in ("train", "val", "test"))
     trend = trend_from(reviews, players, len(games))
-    rng = np.random.default_rng(zlib.crc32(b"Autoencoder"))
+    rng = np.random.default_rng(zlib.crc32(title.encode() if name == "autoencoder" else name.encode()))
     on_gpu = torch.cuda.is_available() and device != "cpu"
 
     tries, models = [], []
     for trial in range(trials):
-        settings = sample(SPACE, rng)
+        settings = sample(space, rng)
         if on_gpu:
             torch.cuda.reset_peak_memory_stats()
         started = time.perf_counter()
-        model = AutoencoderModel(**settings, epochs=max_epochs, patience=PATIENCE, device=device)
-        model.fit(train.visible_thumbs, check=lambda m: evaluate(m, val, CHECK_PLAYERS)["recall"], ages=train.visible_age)
+        model = model_class(**settings, epochs=max_epochs, patience=PATIENCE, device=device)
+        model.fit(train.visible_thumbs, check=lambda m: evaluate(m, val, CHECK_PLAYERS)["recall"], ages=train.visible_age, **fit_inputs(train))
         seconds = time.perf_counter() - started
         boosts = [(w, s) for w in TREND_WINDOWS for s in TREND_STRENGTHS]
         window, strength = max(boosts, key=lambda b: evaluate(model, val, CHECK_PLAYERS, trend, *b)["recall"])
         result = evaluate(model, val, None, trend, window, strength)
-        tries.append({**settings, "trend_window": window, "trend_strength": strength, **result, "epochs": model.best_epoch, "fit_seconds": seconds,
-                      "gpu_memory_gb": torch.cuda.max_memory_allocated() / 1e9 if on_gpu else 0.0})
+        tries.append({**settings, "trend_window": window, "trend_strength": strength, **result, **describe(model, val),
+                      "epochs": model.best_epoch, "fit_seconds": seconds, "gpu_memory_gb": torch.cuda.max_memory_allocated() / 1e9 if on_gpu else 0.0})
         models.append(model)
         print(f"trial {trial + 1}: recall {result['recall']:.4f}  auc {result['auc']:.4f}  epochs {model.best_epoch}  {seconds:.0f}s  {settings}", flush=True)
 
     table = pd.DataFrame(tries)
     best = pick_best(table)
     result = evaluate(models[best], test, None, trend, table.loc[best, "trend_window"], table.loc[best, "trend_strength"])
-    summary = {"settings": {k: table.loc[best, k] for k in [*SPACE, "trend_window", "trend_strength"]}, "val_recall": table.loc[best, "recall"], "val_auc": table.loc[best, "auc"],
+    summary = {"settings": {k: table.loc[best, k] for k in [*space, "trend_window", "trend_strength"]}, "val_recall": table.loc[best, "recall"], "val_auc": table.loc[best, "auc"],
                **{f"test_{k}": v for k, v in result.items()}, **table.loc[best, ["epochs", "fit_seconds", "gpu_memory_gb"]].to_dict()}
 
     out = root / "results"
     out.mkdir(exist_ok=True)
-    table.to_csv(out / "autoencoder_tuning.csv", index=False)
-    pd.DataFrame([summary]).to_csv(out / "autoencoder.csv", index=False)
-    write_markdown(summary, trials, out / "autoencoder.md")
+    table.to_csv(out / f"{name}_tuning.csv", index=False)
+    pd.DataFrame([summary]).to_csv(out / f"{name}.csv", index=False)
+    write_markdown(summary, trials, out / f"{name}.md", title)
     print(summary)
+    return models[best], summary
 
 
-def write_markdown(s, trials, path):
+def main(root=Path("."), trials=TRIALS, max_epochs=MAX_EPOCHS, device=None):
+    return tune(root, "autoencoder", "Autoencoder", AutoencoderModel, SPACE, trials, max_epochs, device)
+
+
+def write_markdown(s, trials, path, title):
     settings = ", ".join(f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}" for k, v in s["settings"].items())
     lines = [
-        "# Plain autoencoder results", "",
+        f"# {title} results", "",
         f"{trials} random settings were tried on validation players, with the same data and scoring code as the baselines.",
         f"The chosen one is the best at spotting thumbs down among the settings whose Recall@20 is within {1 - PLAY_TOLERANCE:.0%} of the best.",
         "It was then scored once on test players. Compare with [baselines.md](baselines.md): EASE 0.165 Recall@20, averages 0.824 ROC-AUC.", "",

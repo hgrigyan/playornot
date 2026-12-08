@@ -10,6 +10,7 @@ def tiny():
         "game": list(range(10)) + list(range(10, 20)),
         "turn": list(range(10)) * 2,
         "liked": [True] * 8 + [False] * 2 + [True] * 10,
+        "a_lot": [False] * 7 + [True] * 3 + [False] * 10,
         "date": pd.to_datetime(["2020-01-01"]) .repeat(20) + pd.to_timedelta(list(range(0, 100, 10)) * 2, unit="D"),
     })
     players = pd.DataFrame({"user_id": [7, 8], "split": ["val", "train"]})
@@ -29,6 +30,8 @@ def test_other_players_show_the_old_reviews_and_hide_the_latest():
     assert set(val.visible.indices) == set(range(8)) and set(val.hidden.indices) == {8, 9}
     assert list(val.hidden_games) == [8, 9] and list(val.hidden_disliked) == [1, 1]
     assert list(val.visible_thumbs.data) == [0] * 8
+    assert list(val.visible_a_lot.data) == [0] * 7 + [1] and list(val.hidden_a_lot) == [1, 1]
+    assert val.visible_a_lot.indices.tolist() == val.visible.indices.tolist()
 
 
 def test_ages_count_days_back_from_the_last_visible_review():

@@ -33,14 +33,18 @@ class Reviews:
         self.data = torch.as_tensor(thumbs.data, dtype=torch.float32, device=device)
         self.weights = None if weights is None else torch.as_tensor(weights, dtype=torch.float32, device=device)
 
-    def batch(self, players):
-        """For the given players: each review's row in the batch, its game, 1 if it was a thumbs down, and its weight."""
+    def entries(self, players):
+        """For the given players: each review's row in the batch, and where it is stored."""
         starts = self.indptr[players]
         lengths = self.indptr[players + 1] - starts
         rows = torch.repeat_interleave(torch.arange(len(players), device=starts.device), lengths)
         first = torch.cumsum(lengths, 0) - lengths
-        entry = starts[rows] + torch.arange(len(rows), device=starts.device) - first[rows]
-        weight = torch.ones(len(rows), device=starts.device) if self.weights is None else self.weights[entry]
+        return rows, starts[rows] + torch.arange(len(rows), device=starts.device) - first[rows]
+
+    def batch(self, players):
+        """For the given players: each review's row in the batch, its game, 1 if it was a thumbs down, and its weight."""
+        rows, entry = self.entries(players)
+        weight = torch.ones(len(rows), device=rows.device) if self.weights is None else self.weights[entry]
         return rows, self.indices[entry], self.data[entry], weight
 
 
@@ -121,9 +125,9 @@ class AutoencoderModel:
         """
         torch.manual_seed(self.seed)
         generator = torch.Generator(device=self.device).manual_seed(self.seed)
-        reviews, (n_players, n_games) = Reviews(thumbs, self.device, _weights(ages, self.half_life)), thumbs.shape
+        self.reviews, (n_players, n_games) = Reviews(thumbs, self.device, _weights(ages, self.half_life)), thumbs.shape
         self._learn_averages(thumbs)
-        self.net = Network(n_games, self.hidden, self.latent, self.dropout).to(self.device)
+        self.net = self._network(n_games).to(self.device)
         on_gpu = self.device.startswith("cuda")
         torch.backends.cuda.matmul.allow_tf32 = on_gpu   # faster GPU matrix maths, with slightly less precision
         optimiser = torch.optim.AdamW(self.net.parameters(), lr=self.lr, weight_decay=self.weight_decay, fused=on_gpu)
@@ -132,12 +136,10 @@ class AutoencoderModel:
             self.net.train()
             order = torch.randperm(n_players, generator=generator, device=self.device)
             for start in range(0, n_players, self.batch):
-                rows, cols, disliked, weight = reviews.batch(order[start:start + self.batch])
-                n_rows = min(self.batch, n_players - start)
-                play, dislike = self._forward(rows, cols, disliked, weight, n_rows, self.hide, generator)
-                play_loss, thumbs_loss = batch_losses(play, dislike, rows, cols, disliked)
+                progress = epoch - 1 + start / n_players   # in epochs, used by the VAE to phase in its KL term
+                loss = self._training_loss(order[start:start + self.batch], generator, progress)
                 optimiser.zero_grad()
-                (play_loss + self.like_weight * thumbs_loss).backward()
+                loss.backward()
                 optimiser.step()
             self.epochs_run = epoch
             if check is None:
@@ -153,7 +155,18 @@ class AutoencoderModel:
             self.best_epoch = self.epochs_run
         else:
             self.net.load_state_dict(best_state)
+        del self.reviews
         return self
+
+    def _network(self, n_games):
+        return Network(n_games, self.hidden, self.latent, self.dropout)
+
+    def _training_loss(self, players, generator, progress):
+        """Show the players' reviews with some hidden, and score the rebuild of all of them."""
+        rows, cols, disliked, weight = self.reviews.batch(players)
+        play, dislike = self._forward(rows, cols, disliked, weight, len(players), self.hide, generator)
+        play_loss, thumbs_loss = batch_losses(play, dislike, rows, cols, disliked)
+        return play_loss + self.like_weight * thumbs_loss
 
     def _learn_averages(self, thumbs):
         """How often each game is disliked by training players, pulled towards the overall rate."""
@@ -167,9 +180,17 @@ class AutoencoderModel:
         """Play scores, and thumbs-down scores = averages baseline + the network's taste correction."""
         x, shown, shown_disliked = build_input(rows, cols, disliked, weight, n_rows, len(self.game_logit), hide, generator)
         play, correction = self.net(x)
+        return play, correction + self._averages(shown, shown_disliked)
+
+    def _averages(self, shown, shown_disliked):
+        """The averages baseline in log-odds: game effect + player effect (from the player's shown thumbs)."""
         player_rate = (shown_disliked + PLAYER_PRIOR * self.base_rate) / (shown + PLAYER_PRIOR)
         player_effect = torch.log(player_rate / (1 - player_rate)) - math.log(self.base_rate / (1 - self.base_rate))
-        return play, correction + self.game_logit + player_effect[:, None]
+        return self.game_logit + player_effect[:, None]
+
+    def _predict(self, part, weights):
+        """Outputs for a batch of players: (play scores, thumbs-down log-odds, ...)."""
+        return self._forward(*_as_batch(part, self.device, weights), part.shape[0])
 
     @torch.no_grad()
     def _outputs(self, thumbs, ages=None):
@@ -177,19 +198,23 @@ class AutoencoderModel:
         for start in range(0, thumbs.shape[0], self.batch):
             part = thumbs[start:start + self.batch]
             weights = None if ages is None else _weights(ages[start:start + self.batch], self.half_life)
-            play, dislike = self._forward(*_as_batch(part, self.device, weights), part.shape[0])
-            yield start, play, dislike
+            yield start, self._predict(part, weights)
 
     def score(self, thumbs, ages=None):
         """Play scores for every game (higher = more likely to be reviewed next)."""
-        return np.vstack([play.cpu().numpy() for _, play, _ in self._outputs(thumbs, ages)])
+        return np.vstack([outputs[0].cpu().numpy() for _, outputs in self._outputs(thumbs, ages)])
 
     def score_pairs(self, thumbs, player, game, ages=None):
         """Chance of a thumbs down for each (player, game) pair. player numbers are rows of `thumbs`."""
+        return self._chance(1, thumbs, player, game, ages)
+
+    def _chance(self, output, thumbs, player, game, ages):
+        """Turn one output (log-odds for every game) into chances for the given (player, game) pairs."""
         result = np.empty(len(player), np.float32)
-        for start, _, dislike in self._outputs(thumbs, ages):
-            mask = (player >= start) & (player < start + len(dislike))
+        for start, outputs in self._outputs(thumbs, ages):
+            logits = outputs[output]
+            mask = (player >= start) & (player < start + len(logits))
             rows = torch.as_tensor(player[mask] - start, device=self.device)
             cols = torch.as_tensor(game[mask], dtype=torch.long, device=self.device)
-            result[mask] = torch.sigmoid(dislike[rows, cols]).cpu().numpy()
+            result[mask] = torch.sigmoid(logits[rows, cols]).cpu().numpy()
         return result

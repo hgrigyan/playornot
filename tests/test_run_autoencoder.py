@@ -17,7 +17,7 @@ def test_a_full_run_on_tiny_data_tries_every_setting_and_scores_the_winner_on_te
     rows = [(p, g, t, bool(rng.random() < (0.1 if g < 10 else 0.95))) for p in range(n_players) for t, g in enumerate(rng.choice(n_games, 12, replace=False))]
     folder = tmp_path / "data" / "processed"
     folder.mkdir(parents=True)
-    pd.DataFrame(rows, columns=["player", "game", "turn", "liked"]).assign(date=lambda d: pd.Timestamp("2020-01-01") + pd.to_timedelta(d["turn"] * 7, unit="D")).to_parquet(folder / "reviews.parquet")
+    pd.DataFrame(rows, columns=["player", "game", "turn", "liked"]).assign(a_lot=lambda d: d["turn"] % 3 == 0, date=lambda d: pd.Timestamp("2020-01-01") + pd.to_timedelta(d["turn"] * 7, unit="D")).to_parquet(folder / "reviews.parquet")
     pd.DataFrame({"user_id": range(n_players), "split": rng.choice(["train", "val", "test"], n_players, p=[0.6, 0.2, 0.2])}).to_parquet(folder / "players.parquet")
     pd.DataFrame({"app_id": range(n_games)}).to_parquet(folder / "games.parquet")
 

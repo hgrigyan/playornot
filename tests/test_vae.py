@@ -1,0 +1,78 @@
+import numpy as np
+import pytest
+import torch
+
+from playornot.metrics import player_weighted_auc
+from playornot.vae import KL_WARMUP_EPOCHS, VAEModel, kl_divergence, kl_scale, vae_input
+from test_autoencoder import clustered, thumbs_matrix
+
+
+def entries(thumbs):
+    rows = torch.as_tensor(np.repeat(np.arange(thumbs.shape[0]), np.diff(thumbs.indptr)))
+    return rows, torch.as_tensor(thumbs.indices, dtype=torch.long), torch.as_tensor(thumbs.data)
+
+
+def test_input_has_liked_disliked_and_opinion_unknown_parts():
+    thumbs = thumbs_matrix([{0: 0, 1: 1, 2: 0, 3: 1}], 4)
+    rows, cols, disliked = entries(thumbs)
+    unknown = torch.tensor([False, False, True, True])   # games 2 and 3: played, but we do not know the thumb
+    x = vae_input(rows, cols, disliked, unknown, n_rows=1, n_games=4)[0].numpy()[0]
+    assert np.allclose(x[:4], [0.5, 0, 0, 0]) and np.allclose(x[4:8], [0, 0.5, 0, 0]) and np.allclose(x[8:12], [0, 0, 0.5, 0.5])
+    assert x[12] == pytest.approx(np.log1p(4))
+
+
+def test_kl_is_zero_for_the_standard_bell_curve_and_grows_away_from_it():
+    assert kl_divergence(torch.zeros(1, 3), torch.zeros(1, 3)).item() == pytest.approx(0)
+    mu, logvar = torch.tensor([[1.0, 0.0]]), torch.tensor([[0.0, np.log(4.0)]])
+    expected = 0.5 * (1.0 + 0) + 0.5 * (4.0 - 1 - np.log(4.0))
+    assert kl_divergence(mu, logvar).item() == pytest.approx(expected)
+
+
+def test_kl_pressure_starts_at_zero_and_reaches_full_strength():
+    w = KL_WARMUP_EPOCHS
+    assert kl_scale(0.0) == 0 and kl_scale(w / 2) == pytest.approx(0.5) and kl_scale(w) == 1 and kl_scale(w + 5) == 1
+
+
+def small_vae(**changes):
+    settings = dict(hidden=32, latent=4, hide=0.3, lr=0.01, like_weight=1.0, beta=1.0, epochs=60, batch=64, seed=0,
+                    device="cpu", dropout=0.0, weight_decay=0.0)
+    return VAEModel(**{**settings, **changes})
+
+
+def test_fewer_reviews_give_a_wider_cloud():
+    model = small_vae().fit(clustered())
+    one = thumbs_matrix([{0: 0}] * 20, 20)
+    six = thumbs_matrix([{0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 6: 1}] * 20, 20)
+    wide, narrow = model.encode(one)[1].mean(0), model.encode(six)[1].mean(0)
+    used = narrow < 0.9   # unused dimensions stay at width 1 for everyone, so only the used ones carry information
+    assert used.any() and (wide[used] > 1.2 * narrow[used]).all()
+
+
+def test_vae_recommends_the_players_own_kind_of_game_and_learns_dislikes():
+    model = small_vae().fit(clustered())
+    newcomers = thumbs_matrix([{0: 0, 1: 0, 6: 1}, {10: 0, 11: 0, 16: 1}], 20)
+    scores = model.score(newcomers)
+    assert scores[0, 2:10].mean() > scores[0, 10:].mean() + 1 and scores[1, 12:20].mean() > scores[1, :10].mean() + 1
+    test = clustered(seed=1)
+    player = np.repeat(np.arange(test.shape[0]), np.diff(test.indptr))
+    assert player_weighted_auc(player, test.data.astype(int), model.score_pairs(test, player, test.indices)) > 0.9
+
+
+def test_vae_learns_which_games_are_played_a_lot():
+    thumbs = clustered()
+    a_lot = thumbs.copy()
+    a_lot.data = (thumbs.indices % 2 == 0).astype(np.float32)   # even-numbered games are always played a lot
+    model = small_vae().fit(thumbs, a_lot=a_lot)
+    player = np.zeros(4, int)
+    chance = model.score_a_lot_pairs(thumbs[:1], player, np.array([0, 2, 1, 3]))
+    assert chance[:2].min() > chance[2:].max()
+
+
+def test_predictions_do_not_depend_on_luck():
+    model = small_vae(epochs=3).fit(clustered())
+    assert np.allclose(model.score(clustered()[:5]), model.score(clustered()[:5]))
+
+
+def test_same_seed_gives_the_same_model():
+    a, b = (small_vae(epochs=3).fit(clustered()).score(clustered()[:5]) for _ in range(2))
+    assert np.allclose(a, b)
