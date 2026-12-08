@@ -6,6 +6,6 @@ It was then scored once on test players. Compare with [baselines.md](baselines.m
 
 | Validation Recall@20 | Validation ROC-AUC | Test Recall@20 | Test NDCG@20 | Test ROC-AUC | Test PR-AUC | Epochs | Training time | GPU memory |
 |---|---|---|---|---|---|---|---|---|
-| 0.151 | 0.803 | 0.148 | 0.084 | 0.804 | 0.483 | 8 | 84 s | 1.32 GB |
+| 0.151 | 0.823 | 0.148 | 0.083 | 0.824 | 0.525 | 9 | 88 s | 1.32 GB |
 
 Settings: hidden=300, latent=128, hide=0.223, lr=0.00181, like_weight=2.35, dropout=0.441, weight_decay=1.36e-05, beta=0.359, trend_window=30, trend_strength=0

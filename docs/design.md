@@ -77,6 +77,12 @@ Losses cannot be compared between different like weights, because the weight cha
 
 Training stops early when Recall@20 on 10,000 validation players stops improving for 3 passes. Test players are used once, at the very end.
 
+### What each part of the VAE is scored on
+
+- **Play:** only the reviews it is shown, added up, which keeps the clouds honest.
+- **Thumbs down:** all of the player's reviews, hidden ones included. Scored only on shown reviews, the VAE learned to copy the thumbs in its input: across 10 tries, a higher like weight meant a worse thumbs score on new games (correlation −0.92), and the best was 0.804 ROC-AUC, below the plain averages. With the same 10 settings scored on all reviews, every try reached 0.815–0.825, and cloud width still tracked review count (−0.95 for the winner, unchanged). Only the two tries with an extreme like weight (12 and 23) lost some of it (about −0.78).
+- **Played a lot:** only shown reviews. It cannot be copied, because it is not part of the input.
+
 ### What counts as success for the VAE
 
 The VAE is scored only on the reviews it is shown, which keeps its uncertainty honest. The plain autoencoder learns to predict hidden reviews directly. **So the VAE may predict a little worse, in exchange for knowing how unsure it is.**
