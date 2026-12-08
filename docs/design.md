@@ -60,7 +60,8 @@ liked games + disliked games + games with a hidden opinion + number of reviews
 
 Allowed only if they would be known at the moment of prediction: from the player's older reviews, or from training players before that player's cut-off date (the day of their last visible review).
 
-- **Recency weighting:** each visible review's input weight halves every *H* days before the cut-off, because taste drifts. *H* is tuned, including "no weighting". Used by the autoencoder and the VAE.
+- **Recency weighting:** each visible review's input weight halves every *H* days before the cut-off, because taste may drift.
+  - *What we found:* with the winning autoencoder settings fixed, no half-life beat "no weighting" by more than chance, and half-lives of a year or less made play predictions worse (`results/time_features.md`). It stays in the code but is left out of the searches.
 - **Trend boost:** play scores get `strength × log(1 + training players' reviews of that game in the window before the cut-off)`. The window and strength are tuned on validation, including strength 0. It never touches thumbs.
   - *What we found:* on EASE it never helped, and on its own it scores 0.056 Recall@20, the same as plain popularity (0.057). Games released after a cut-off have no earlier reviews, so the trend cannot see them, and must not. So **EASE + trend is not added to the baselines.**
 - **Left out on purpose:** hours as an input and games owned. Both were counted when the data was collected (end of 2022), so they include play and purchases after a player's cut-off, which is information from the future. Price and discount were collected in 2023 and say nothing about liking. Tags stay out, for the genre test.

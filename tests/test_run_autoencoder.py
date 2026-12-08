@@ -26,7 +26,7 @@ def test_a_full_run_on_tiny_data_tries_every_setting_and_scores_the_winner_on_te
     tries = pd.read_csv(tmp_path / "results" / "autoencoder_tuning.csv")
     summary = pd.read_csv(tmp_path / "results" / "autoencoder.csv").iloc[0]
     assert len(tries) == 3
-    assert {"half_life", "trend_window", "trend_strength"} <= set(tries.columns)
+    assert {"trend_window", "trend_strength"} <= set(tries.columns)
     assert summary["val_recall"] == tries.loc[pick_best(tries), "recall"]
     assert summary["test_auc"] > 0.7 and 0 <= summary["test_recall"] <= 1
     assert (tmp_path / "results" / "autoencoder.md").exists()

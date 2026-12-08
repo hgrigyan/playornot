@@ -31,11 +31,12 @@ SPACE = {
     "like_weight": ("log", 0.1, 30),
     "dropout": ("uniform", 0.0, 0.5),
     "weight_decay": ("log", 1e-6, 1e-2),
-    "half_life": ("choice", [np.inf, 90.0, 180.0, 365.0, 730.0, 1460.0]),   # days; inf means no recency weighting
 }
-# The trend boost is added after training, so it is tuned per setting by trying all of these on validation players.
-TREND_WINDOWS = [30, 90, 180]
-TREND_STRENGTHS = [0.0, 0.1, 0.3, 1.0, 3.0]
+# Recency weighting (AutoencoderModel's half_life) and the trend boost are both left out of the search:
+# tested fairly, neither helped (results/time_features.md). To try them again, add
+# "half_life": ("choice", [np.inf, 90.0, 180.0, 365.0, 730.0, 1460.0]) above and more trend settings below.
+TREND_WINDOWS = [30]
+TREND_STRENGTHS = [0.0]
 
 
 def pick_best(trials):
