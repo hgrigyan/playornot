@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from playornot.metrics import player_weighted_auc
-from playornot.vae import KL_WARMUP_EPOCHS, VAEModel, kl_divergence, kl_scale, vae_input
+from playornot.vae import KL_WARMUP_EPOCHS, VAEModel, kl_divergence, kl_scale, vae_input, vae_losses
 from test_autoencoder import clustered, thumbs_matrix
 
 
@@ -76,3 +76,30 @@ def test_predictions_do_not_depend_on_luck():
 def test_same_seed_gives_the_same_model():
     a, b = (small_vae(epochs=3).fit(clustered()).score(clustered()[:5]) for _ in range(2))
     assert np.allclose(a, b)
+
+
+def test_play_is_scored_on_shown_reviews_and_thumbs_on_all_of_them():
+    # One player, 4 reviews. Reviews 2 and 3 were hidden from the input.
+    rows, cols = torch.zeros(4, dtype=torch.long), torch.arange(4)
+    disliked, a_lot = torch.tensor([1.0, 0, 1, 0]), torch.zeros(4)
+    kept = torch.tensor([True, True, False, False])
+
+    def losses(play, dislike):
+        return vae_losses(play, dislike, torch.zeros(1, 4), rows, cols, disliked, a_lot, kept)
+
+    play, dislike = torch.zeros(1, 4), torch.zeros(1, 4)
+    base = losses(play, dislike)
+    hidden_games_changed = losses(play.index_fill(1, torch.tensor([2, 3]), 3.0), dislike.index_fill(1, torch.tensor([2, 3]), 3.0))
+    assert hidden_games_changed["play"] > base["play"]   # hidden games are not play targets, so favouring them only costs
+    assert hidden_games_changed["thumbs"] != pytest.approx(base["thumbs"])   # hidden thumbs are scored
+    shown_play_changed = losses(play.index_fill(1, torch.tensor([0, 1]), 3.0), dislike)
+    assert shown_play_changed["play"] < base["play"]                         # shown games are scored for play
+
+
+def test_played_a_lot_is_scored_only_on_shown_reviews():
+    rows, cols = torch.zeros(2, dtype=torch.long), torch.arange(2)
+    kept = torch.tensor([True, False])
+    a_lot_logits = torch.zeros(1, 2)
+    base = vae_losses(torch.zeros(1, 2), torch.zeros(1, 2), a_lot_logits, rows, cols, torch.zeros(2), torch.ones(2), kept)["a_lot"]
+    moved = vae_losses(torch.zeros(1, 2), torch.zeros(1, 2), a_lot_logits.index_fill(1, torch.tensor([1]), 5.0), rows, cols, torch.zeros(2), torch.ones(2), kept)["a_lot"]
+    assert moved == pytest.approx(base)

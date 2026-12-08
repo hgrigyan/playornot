@@ -3,15 +3,18 @@
 The encoder gives the cloud's centre (mu) and width (sigma). In training we decode a random point of the cloud;
 for predictions we decode the centre. The KL term keeps clouds close to a standard bell curve.
 
-The model is scored only on the reviews it is shown, added up. Few reviews are weak evidence, so the
+Play is scored only on the reviews it is shown, added up. Few reviews are weak evidence, so the
 decoder cannot explain them much better from one point than from another, and the cloud stays wide.
-Scoring on all of a player's reviews would make it as confident after 2 reviews as after 20.
+Scoring play on all of a player's reviews would make it as confident after 2 reviews as after 20.
+
+Thumbs are scored on all of the player's reviews, hidden ones included. Scored only on shown reviews,
+the model learned to copy the thumbs it was given, which says nothing about new games.
 """
 import numpy as np
 import torch
 from torch import nn
 
-from playornot.autoencoder import AutoencoderModel, batch_losses
+from playornot.autoencoder import AutoencoderModel
 
 KL_WARMUP_EPOCHS = 3      # the KL term is phased in over this many passes through the data
 OPINION_UNKNOWN = 0.1     # share of shown reviews whose thumb is hidden, so "played, opinion unknown" is learned
@@ -40,6 +43,22 @@ def vae_input(rows, cols, disliked, unknown, n_rows, n_games):
     x[:, -1] = torch.log1p(shown)
     n_known = torch.bincount(rows[known], minlength=n_rows).float()
     return x, shown, n_known, torch.bincount(rows[known], weights=disliked[known], minlength=n_rows)
+
+
+def vae_losses(play, dislike, a_lot_logits, rows, cols, disliked, a_lot, kept):
+    """Each part of the rebuild error, summed over each player's reviews and averaged over players.
+
+    play:   only the shown (kept) reviews, so that the cloud's width reflects how much was shown
+    thumbs: all reviews, so that the model must predict thumbs instead of copying the shown ones
+    a_lot:  only the shown reviews
+    """
+    n_rows = play.shape[0]
+    bce = nn.functional.binary_cross_entropy_with_logits
+    return {
+        "play": -torch.log_softmax(play, dim=1)[rows[kept], cols[kept]].sum() / n_rows,
+        "thumbs": bce(dislike[rows, cols], disliked, reduction="sum") / n_rows,
+        "a_lot": bce(a_lot_logits[rows[kept], cols[kept]], a_lot[kept], reduction="sum") / n_rows,
+    }
 
 
 class VAENetwork(nn.Module):
@@ -82,20 +101,15 @@ class VAEModel(AutoencoderModel):
         rows, entry = self.reviews.entries(players)
         cols, disliked = self.reviews.indices[entry], self.reviews.data[entry]
         draw = torch.rand(2, len(rows), generator=generator, device=self.device)
-        kept = draw[0] >= self.hide
-        rows, cols, disliked, entry, unknown = rows[kept], cols[kept], disliked[kept], entry[kept], draw[1][kept] < OPINION_UNKNOWN
-        x, *counts = vae_input(rows, cols, disliked, unknown, len(players), self.net.n_games)
+        kept, unknown = draw[0] >= self.hide, draw[1] < OPINION_UNKNOWN
+        x, *counts = vae_input(rows[kept], cols[kept], disliked[kept], unknown[kept], len(players), self.net.n_games)
         mu, logvar = self.net.encode(x)
         z = mu + torch.randn(mu.shape, generator=generator, device=self.device) * torch.exp(0.5 * logvar)
         play, dislike, a_lot = self._decode(z, *counts)
-        # Scored only on the shown reviews. Thumbs are scored only where the model was shown the thumb.
-        play_loss = batch_losses(play, dislike, rows, cols, disliked)[0]
-        known = ~unknown
-        thumbs_loss = batch_losses(play, dislike, rows[known], cols[known], disliked[known])[1]
-        loss = play_loss + self.like_weight * thumbs_loss + self.beta * kl_scale(progress) * kl_divergence(mu, logvar).mean()
-        if self._a_lot is not None:
-            loss = loss + batch_losses(play, a_lot, rows, cols, self._a_lot[entry])[1]
-        return loss
+        a_lot_targets = torch.zeros_like(disliked) if self._a_lot is None else self._a_lot[entry]
+        parts = vae_losses(play, dislike, a_lot, rows, cols, disliked, a_lot_targets, kept)
+        loss = parts["play"] + self.like_weight * parts["thumbs"] + self.beta * kl_scale(progress) * kl_divergence(mu, logvar).mean()
+        return loss if self._a_lot is None else loss + parts["a_lot"]
 
     def _predict(self, part, weights=None):
         """Decode the centre of each player's cloud: play scores, thumbs-down and played-a-lot log-odds."""
