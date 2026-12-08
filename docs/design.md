@@ -58,14 +58,21 @@ liked games + disliked games + games with a hidden opinion + number of reviews
 
 ### Tuning
 
-Random search over the **like weight**, the KL weight, the size of z, layer size, learning rate and dropout.
+Random search over the **like weight**, the KL weight, the size of z, layer size, how many reviews are hidden in training, and the learning rate. Each neural model gets 10 random settings, like each baseline.
 
-Losses cannot be compared between different like weights, because the weight changes the loss itself. Every trial is therefore judged by the same outside measure:
+Losses cannot be compared between different like weights, because the weight changes the loss itself. Every setting is therefore judged on validation players by the shared scoring code. The rule is the same for the plain autoencoder and the VAE:
 
-- **Score:** how well the model predicts a validation player's hidden thumbs after seeing 5 of their older reviews (log loss, unweighted). The hidden ones are the latest 20%, as in the test.
-- **Limit:** play predictions (Recall@20) may be at most 5% worse than with like weight 1.
+- Keep the settings whose Recall@20 is within 5% of the best one found.
+- Among those, choose the best at spotting thumbs down (ROC-AUC).
 
-First many short trials on a sample of players, then the best few on all players. Test players are used once, at the very end.
+Training stops early when Recall@20 on 10,000 validation players stops improving for 3 passes. Test players are used once, at the very end.
+
+### What counts as success for the VAE
+
+The VAE is scored only on the reviews it is shown, which keeps its uncertainty honest. The plain autoencoder learns to predict hidden reviews directly. **So the VAE may predict a little worse, in exchange for knowing how unsure it is.**
+
+- Its Recall@20 may be at most 10% below the plain autoencoder's, **if** the uncertainty check (experiment 2) passes.
+- We try the backup version (neural process) only if the uncertainty check fails, because then the VAE has no advantage left.
 
 ## Experiments
 
@@ -113,7 +120,11 @@ This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/pu
 - The authors advise starting with a small λ (0.3) to look around, then a larger one (0.7) to focus. We try that as well as fixed values, and choose on validation players.
 - Their evidence is limited: a pilot with five students, and text instead of games. We treat it as an idea to test, not as proof.
 
-**The winner is decided now:** the strategy that best predicts hidden thumbs after 5 questions. The full curve from 0 to 10 is shown too.
+**The winner is decided now: the strategy whose model best guesses which hidden games the player reviewed (Recall@20) after 5 questions.** The full curve from 0 to 10 questions is shown too.
+
+- *Why play and not thumbs:* the experiment asks how fast a model learns someone's *taste*, and taste decides what people play. The baselines showed that taste barely helps with thumbs (matrix factorization 0.812 vs plain averages 0.824 ROC-AUC), so every strategy might score the same there.
+- Thumbs (ROC-AUC and PR-AUC) are always reported as a second score, next to the baselines.
+- If a strategy or the VAE turns out clearly better at thumbs, we report it as a separate finding. The main score does not change after we see results.
 
 **4. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
 
@@ -122,6 +133,20 @@ This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/pu
 ## If the VAE loses
 
 Spend at most one evening improving it, then report the result as it is. The other experiments still stand.
+
+## The final notebook
+
+The assignment asks for one notebook with all outputs already shown. Full tuning takes hours, so the notebook:
+
+- **retrains only the winning setting** of each model (a few minutes in total) and scores it on test players;
+- **loads the tuning tables** from `results/`, so the reader can see how each winner was chosen;
+- shows the key model code, so it makes sense without opening the other files.
+
+The command that reran each tuning is named next to its table.
+
+## Schedule
+
+Due 11 December 2026, with 2–3 hours a day. Nothing is cut: VAE, uncertainty check, question experiment, hate-play, genre test, taste map and live demo, then the final notebook.
 
 ## Known limits
 

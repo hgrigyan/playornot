@@ -13,3 +13,4 @@ checkpoints/
 
 # Long run logs
 results/run_log.txt
+results/autoencoder_log.txt
