@@ -17,6 +17,8 @@ import numpy as np
 import torch
 from torch import nn
 
+from playornot.time_features import recency_weights
+
 GAME_PRIOR = 20     # a game's dislike rate is pulled towards the overall rate as if it had 20 extra average reviews
 PLAYER_PRIOR = 5    # the same for a player, with 5 extra reviews
 
@@ -24,45 +26,53 @@ PLAYER_PRIOR = 5    # the same for a player, with 5 extra reviews
 class Reviews:
     """All players' reviews kept on the GPU, so that batches are cut there instead of on the CPU."""
 
-    def __init__(self, thumbs, device):
+    def __init__(self, thumbs, device, weights=None):
         self.shape = thumbs.shape
         self.indptr = torch.as_tensor(thumbs.indptr, dtype=torch.long, device=device)
         self.indices = torch.as_tensor(thumbs.indices, dtype=torch.long, device=device)
         self.data = torch.as_tensor(thumbs.data, dtype=torch.float32, device=device)
+        self.weights = None if weights is None else torch.as_tensor(weights, dtype=torch.float32, device=device)
 
     def batch(self, players):
-        """For the given players: each review's row in the batch, its game, and 1 if it was a thumbs down."""
+        """For the given players: each review's row in the batch, its game, 1 if it was a thumbs down, and its weight."""
         starts = self.indptr[players]
         lengths = self.indptr[players + 1] - starts
         rows = torch.repeat_interleave(torch.arange(len(players), device=starts.device), lengths)
         first = torch.cumsum(lengths, 0) - lengths
         entry = starts[rows] + torch.arange(len(rows), device=starts.device) - first[rows]
-        return rows, self.indices[entry], self.data[entry]
+        weight = torch.ones(len(rows), device=starts.device) if self.weights is None else self.weights[entry]
+        return rows, self.indices[entry], self.data[entry], weight
 
 
-def _as_batch(thumbs, device):
-    return Reviews(thumbs, device).batch(torch.arange(thumbs.shape[0], device=device))
+def _weights(ages, half_life):
+    return None if ages is None else recency_weights(ages.data, half_life)
 
 
-def build_input(rows, cols, disliked, n_rows, n_games, hide=0.0, generator=None):
+def _as_batch(thumbs, device, weights=None):
+    return Reviews(thumbs, device, weights).batch(torch.arange(thumbs.shape[0], device=device))
+
+
+def build_input(rows, cols, disliked, weight, n_rows, n_games, hide=0.0, generator=None):
     """Turn reviews into the model's input. Also returns, per player, how many reviews and dislikes were shown.
 
-    Each shown review becomes a 1 in the liked or the disliked half, divided by sqrt(number shown),
-    so that players with many reviews do not get bigger inputs. The last column is log(1 + number shown).
+    Each shown review puts its weight (1, or less for older reviews) in the liked or the disliked half.
+    Each player's weights are then scaled to length 1, so players with many reviews do not get bigger inputs.
+    The last column is log(1 + number shown).
     """
     if hide > 0:
         keep = torch.rand(len(cols), generator=generator, device=cols.device) >= hide
-        rows, cols, disliked = rows[keep], cols[keep], disliked[keep]
+        rows, cols, disliked, weight = rows[keep], cols[keep], disliked[keep], weight[keep]
     shown = torch.bincount(rows, minlength=n_rows).float()
+    length = torch.sqrt(torch.bincount(rows, weights=weight ** 2, minlength=n_rows))
     x = torch.zeros(n_rows, 2 * n_games + 1, device=cols.device)
-    x[rows, cols + n_games * (disliked > 0.5)] = 1 / torch.sqrt(shown[rows])
+    x[rows, cols + n_games * (disliked > 0.5)] = weight / length[rows]
     x[:, -1] = torch.log1p(shown)
     return x, shown, torch.bincount(rows, weights=disliked, minlength=n_rows)
 
 
-def make_input(thumbs, hide, generator=None, device="cpu"):
-    """build_input for a sparse matrix of thumbs (1 = thumbs down, 0 = thumbs up)."""
-    return build_input(*_as_batch(thumbs, device), thumbs.shape[0], thumbs.shape[1], hide, generator)[0]
+def make_input(thumbs, hide, generator=None, device="cpu", ages=None, half_life=np.inf):
+    """build_input for a sparse matrix of thumbs (1 = thumbs down, 0 = thumbs up), with optional ages in days."""
+    return build_input(*_as_batch(thumbs, device, _weights(ages, half_life)), thumbs.shape[0], thumbs.shape[1], hide, generator)[0]
 
 
 def batch_losses(play_logits, thumb_logits, rows, cols, disliked):
@@ -79,7 +89,7 @@ def batch_losses(play_logits, thumb_logits, rows, cols, disliked):
 
 def loss_terms(play_logits, thumb_logits, target):
     """batch_losses for a sparse matrix of targets."""
-    return batch_losses(play_logits, thumb_logits, *_as_batch(target, play_logits.device))
+    return batch_losses(play_logits, thumb_logits, *_as_batch(target, play_logits.device)[:3])
 
 
 class Network(nn.Module):
@@ -97,17 +107,21 @@ class Network(nn.Module):
 
 
 class AutoencoderModel:
-    def __init__(self, hidden, latent, hide, lr, like_weight, epochs, dropout=0.0, weight_decay=0.0, batch=512, patience=3, seed=0, device=None):
-        self.hidden, self.latent, self.hide, self.lr = int(hidden), int(latent), hide, lr
+    def __init__(self, hidden, latent, hide, lr, like_weight, epochs, dropout=0.0, weight_decay=0.0, half_life=np.inf,
+                 batch=512, patience=3, seed=0, device=None):
+        self.hidden, self.latent, self.hide, self.lr, self.half_life = int(hidden), int(latent), hide, lr, half_life
         self.dropout, self.weight_decay = dropout, weight_decay
         self.like_weight, self.epochs, self.batch, self.patience, self.seed = like_weight, int(epochs), int(batch), patience, seed
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-    def fit(self, thumbs, check=None):
-        """Train on the players in `thumbs`. check(model) returns a score to maximise after each epoch (early stopping)."""
+    def fit(self, thumbs, check=None, ages=None):
+        """Train on the players in `thumbs`. check(model) returns a score to maximise after each epoch (early stopping).
+
+        ages: days between each review and the player's last review, for recency weighting.
+        """
         torch.manual_seed(self.seed)
         generator = torch.Generator(device=self.device).manual_seed(self.seed)
-        reviews, (n_players, n_games) = Reviews(thumbs, self.device), thumbs.shape
+        reviews, (n_players, n_games) = Reviews(thumbs, self.device, _weights(ages, self.half_life)), thumbs.shape
         self._learn_averages(thumbs)
         self.net = Network(n_games, self.hidden, self.latent, self.dropout).to(self.device)
         on_gpu = self.device.startswith("cuda")
@@ -118,9 +132,9 @@ class AutoencoderModel:
             self.net.train()
             order = torch.randperm(n_players, generator=generator, device=self.device)
             for start in range(0, n_players, self.batch):
-                rows, cols, disliked = reviews.batch(order[start:start + self.batch])
+                rows, cols, disliked, weight = reviews.batch(order[start:start + self.batch])
                 n_rows = min(self.batch, n_players - start)
-                play, dislike = self._forward(rows, cols, disliked, n_rows, self.hide, generator)
+                play, dislike = self._forward(rows, cols, disliked, weight, n_rows, self.hide, generator)
                 play_loss, thumbs_loss = batch_losses(play, dislike, rows, cols, disliked)
                 optimiser.zero_grad()
                 (play_loss + self.like_weight * thumbs_loss).backward()
@@ -149,30 +163,31 @@ class AutoencoderModel:
         rate = (disliked + GAME_PRIOR * self.base_rate) / (reviews + GAME_PRIOR)
         self.game_logit = torch.as_tensor(np.log(rate / (1 - rate)), dtype=torch.float32, device=self.device)
 
-    def _forward(self, rows, cols, disliked, n_rows, hide=0.0, generator=None):
+    def _forward(self, rows, cols, disliked, weight, n_rows, hide=0.0, generator=None):
         """Play scores, and thumbs-down scores = averages baseline + the network's taste correction."""
-        x, shown, shown_disliked = build_input(rows, cols, disliked, n_rows, len(self.game_logit), hide, generator)
+        x, shown, shown_disliked = build_input(rows, cols, disliked, weight, n_rows, len(self.game_logit), hide, generator)
         play, correction = self.net(x)
         player_rate = (shown_disliked + PLAYER_PRIOR * self.base_rate) / (shown + PLAYER_PRIOR)
         player_effect = torch.log(player_rate / (1 - player_rate)) - math.log(self.base_rate / (1 - self.base_rate))
         return play, correction + self.game_logit + player_effect[:, None]
 
     @torch.no_grad()
-    def _outputs(self, thumbs):
+    def _outputs(self, thumbs, ages=None):
         self.net.eval()
         for start in range(0, thumbs.shape[0], self.batch):
             part = thumbs[start:start + self.batch]
-            play, dislike = self._forward(*_as_batch(part, self.device), part.shape[0])
+            weights = None if ages is None else _weights(ages[start:start + self.batch], self.half_life)
+            play, dislike = self._forward(*_as_batch(part, self.device, weights), part.shape[0])
             yield start, play, dislike
 
-    def score(self, thumbs):
+    def score(self, thumbs, ages=None):
         """Play scores for every game (higher = more likely to be reviewed next)."""
-        return np.vstack([play.cpu().numpy() for _, play, _ in self._outputs(thumbs)])
+        return np.vstack([play.cpu().numpy() for _, play, _ in self._outputs(thumbs, ages)])
 
-    def score_pairs(self, thumbs, player, game):
+    def score_pairs(self, thumbs, player, game, ages=None):
         """Chance of a thumbs down for each (player, game) pair. player numbers are rows of `thumbs`."""
         result = np.empty(len(player), np.float32)
-        for start, _, dislike in self._outputs(thumbs):
+        for start, _, dislike in self._outputs(thumbs, ages):
             mask = (player >= start) & (player < start + len(dislike))
             rows = torch.as_tensor(player[mask] - start, device=self.device)
             cols = torch.as_tensor(game[mask], dtype=torch.long, device=self.device)

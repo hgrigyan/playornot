@@ -92,7 +92,8 @@ def test_gpu_side_batches_match_slicing_the_matrix():
     thumbs = clustered()
     reviews = Reviews(thumbs, "cpu")
     players = torch.tensor([5, 0, 150, 7])
-    rows, cols, disliked = reviews.batch(players)
+    rows, cols, disliked, weight = reviews.batch(players)
+    assert torch.equal(weight, torch.ones(len(rows)))   # no ages given, so every review counts fully
     expected = thumbs[players.numpy()]
     assert torch.equal(rows, torch.as_tensor(np.repeat(np.arange(4), np.diff(expected.indptr))))
     assert torch.equal(cols, torch.as_tensor(expected.indices, dtype=torch.long))
@@ -134,3 +135,20 @@ def test_dropout_works_in_training_and_switches_off_for_predictions():
 def test_weight_decay_keeps_the_weights_smaller():
     size = lambda decay: sum(w.norm() ** 2 for w in small_model(epochs=20, weight_decay=decay).fit(clustered()).net.parameters())
     assert size(1.0) < 0.5 * size(0.0)
+
+
+def test_older_reviews_count_less_and_the_input_keeps_length_one():
+    thumbs = thumbs_matrix([{0: 0, 1: 0, 2: 1}], 3)
+    ages = thumbs.copy()
+    ages.data = np.array([0.0, 365.0, 730.0], np.float32)
+    x = make_input(thumbs, hide=0.0, ages=ages, half_life=365.0).numpy()[0]
+    liked, disliked = x[:3], x[3:6]
+    assert liked[0] == pytest.approx(2 * liked[1]) and liked[1] == pytest.approx(2 * disliked[2])
+    assert np.linalg.norm(x[:6]) == pytest.approx(1.0)
+
+
+def test_no_half_life_gives_the_unweighted_input():
+    thumbs = clustered()[:5]
+    ages = thumbs.copy()
+    ages.data = np.arange(thumbs.nnz, dtype=np.float32) * 100
+    assert torch.allclose(make_input(thumbs, 0.0, ages=ages, half_life=np.inf), make_input(thumbs, 0.0))

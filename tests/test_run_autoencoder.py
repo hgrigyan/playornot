@@ -17,7 +17,7 @@ def test_a_full_run_on_tiny_data_tries_every_setting_and_scores_the_winner_on_te
     rows = [(p, g, t, bool(rng.random() < (0.1 if g < 10 else 0.95))) for p in range(n_players) for t, g in enumerate(rng.choice(n_games, 12, replace=False))]
     folder = tmp_path / "data" / "processed"
     folder.mkdir(parents=True)
-    pd.DataFrame(rows, columns=["player", "game", "turn", "liked"]).to_parquet(folder / "reviews.parquet")
+    pd.DataFrame(rows, columns=["player", "game", "turn", "liked"]).assign(date=lambda d: pd.Timestamp("2020-01-01") + pd.to_timedelta(d["turn"] * 7, unit="D")).to_parquet(folder / "reviews.parquet")
     pd.DataFrame({"user_id": range(n_players), "split": rng.choice(["train", "val", "test"], n_players, p=[0.6, 0.2, 0.2])}).to_parquet(folder / "players.parquet")
     pd.DataFrame({"app_id": range(n_games)}).to_parquet(folder / "games.parquet")
 
@@ -26,6 +26,7 @@ def test_a_full_run_on_tiny_data_tries_every_setting_and_scores_the_winner_on_te
     tries = pd.read_csv(tmp_path / "results" / "autoencoder_tuning.csv")
     summary = pd.read_csv(tmp_path / "results" / "autoencoder.csv").iloc[0]
     assert len(tries) == 3
+    assert {"half_life", "trend_window", "trend_strength"} <= set(tries.columns)
     assert summary["val_recall"] == tries.loc[pick_best(tries), "recall"]
     assert summary["test_auc"] > 0.7 and 0 <= summary["test_recall"] <= 1
     assert (tmp_path / "results" / "autoencoder.md").exists()

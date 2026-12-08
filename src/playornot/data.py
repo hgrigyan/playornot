@@ -7,6 +7,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from playornot.preprocess import hide_reviews
+from playornot.time_features import day_number
 
 HIDDEN_SHARE = 0.2
 
@@ -20,6 +21,8 @@ class Group:
     hidden_player: np.ndarray       # for each hidden review: its row
     hidden_games: np.ndarray        # ... its game
     hidden_disliked: np.ndarray     # ... and 1 if it was a thumbs down
+    visible_age: sp.csr_matrix      # same entries as visible: days between the review and the player's cut-off
+    cutoff_day: np.ndarray          # per player: the day of their last visible review (days since 2010-01-01)
 
 
 def load(root=Path(".")):
@@ -40,6 +43,9 @@ def build_group(reviews, players, split, n_games):
     rows = np.searchsorted(ids, part["player"].to_numpy())
     hidden = np.zeros(len(part), bool) if split == "train" else hide_reviews(part, HIDDEN_SHARE, "latest").to_numpy()
     games, disliked = part["game"].to_numpy(), (~part["liked"]).to_numpy().astype(np.int8)
+    days = day_number(part["date"])
+    cutoff = np.full(len(ids), np.iinfo(np.int64).min)
+    np.maximum.at(cutoff, rows[~hidden], days[~hidden])
 
     def matrix(mask, values):
         return _matrix(rows[mask], games[mask], values[mask], len(ids), n_games)
@@ -52,4 +58,6 @@ def build_group(reviews, players, split, n_games):
         hidden_player=rows[hidden],
         hidden_games=games[hidden],
         hidden_disliked=disliked[hidden],
+        visible_age=matrix(shown, cutoff[rows] - days),
+        cutoff_day=cutoff,
     )

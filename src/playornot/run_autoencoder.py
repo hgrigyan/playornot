@@ -15,6 +15,7 @@ from playornot.autoencoder import AutoencoderModel
 from playornot.data import build_group, load
 from playornot.metrics import evaluate_ranking, player_weighted_auc, player_weighted_pr_auc
 from playornot.run_baselines import sample
+from playornot.time_features import trend_from
 
 TRIALS = 10
 MAX_EPOCHS = 30
@@ -30,7 +31,11 @@ SPACE = {
     "like_weight": ("log", 0.1, 30),
     "dropout": ("uniform", 0.0, 0.5),
     "weight_decay": ("log", 1e-6, 1e-2),
+    "half_life": ("choice", [np.inf, 90.0, 180.0, 365.0, 730.0, 1460.0]),   # days; inf means no recency weighting
 }
+# The trend boost is added after training, so it is tuned per setting by trying all of these on validation players.
+TREND_WINDOWS = [30, 90, 180]
+TREND_STRENGTHS = [0.0, 0.1, 0.3, 1.0, 3.0]
 
 
 def pick_best(trials):
@@ -39,13 +44,19 @@ def pick_best(trials):
     return int(trials.loc[close, "auc"].idxmax())
 
 
-def evaluate(model, group, players=None):
+def evaluate(model, group, players=None, trend=None, window=0, strength=0.0):
+    """Recall@20 and NDCG@20 (play scores plus the trend boost), and for all players also ROC-AUC and PR-AUC."""
     end = group.visible.shape[0] if players is None else players
-    thumbs = group.visible_thumbs[:end]
-    play = evaluate_ranking(lambda rows, start: model.score(thumbs[start:start + rows.shape[0]]), group.visible[:end], group.hidden[:end])
+
+    def play_scores(rows, start):
+        stop = start + rows.shape[0]
+        scores = model.score(group.visible_thumbs[start:stop], group.visible_age[start:stop])
+        return scores if trend is None else trend.boost(scores, group.cutoff_day[start:stop], window, strength)
+
+    play = evaluate_ranking(play_scores, group.visible[:end], group.hidden[:end])
     if players is not None:
         return play
-    guesses = model.score_pairs(group.visible_thumbs, group.hidden_player, group.hidden_games)
+    guesses = model.score_pairs(group.visible_thumbs, group.hidden_player, group.hidden_games, group.visible_age)
     truth = (group.hidden_player, group.hidden_disliked, guesses)
     return {**play, "auc": player_weighted_auc(*truth), "pr_auc": player_weighted_pr_auc(*truth)}
 
@@ -53,6 +64,7 @@ def evaluate(model, group, players=None):
 def main(root=Path("."), trials=TRIALS, max_epochs=MAX_EPOCHS, device=None):
     reviews, players, games = load(root)
     train, val, test = (build_group(reviews, players, split, len(games)) for split in ("train", "val", "test"))
+    trend = trend_from(reviews, players, len(games))
     rng = np.random.default_rng(zlib.crc32(b"Autoencoder"))
     on_gpu = torch.cuda.is_available() and device != "cpu"
 
@@ -63,18 +75,20 @@ def main(root=Path("."), trials=TRIALS, max_epochs=MAX_EPOCHS, device=None):
             torch.cuda.reset_peak_memory_stats()
         started = time.perf_counter()
         model = AutoencoderModel(**settings, epochs=max_epochs, patience=PATIENCE, device=device)
-        model.fit(train.visible_thumbs, check=lambda m: evaluate(m, val, CHECK_PLAYERS)["recall"])
+        model.fit(train.visible_thumbs, check=lambda m: evaluate(m, val, CHECK_PLAYERS)["recall"], ages=train.visible_age)
         seconds = time.perf_counter() - started
-        result = evaluate(model, val)
-        tries.append({**settings, **result, "epochs": model.best_epoch, "fit_seconds": seconds,
+        boosts = [(w, s) for w in TREND_WINDOWS for s in TREND_STRENGTHS]
+        window, strength = max(boosts, key=lambda b: evaluate(model, val, CHECK_PLAYERS, trend, *b)["recall"])
+        result = evaluate(model, val, None, trend, window, strength)
+        tries.append({**settings, "trend_window": window, "trend_strength": strength, **result, "epochs": model.best_epoch, "fit_seconds": seconds,
                       "gpu_memory_gb": torch.cuda.max_memory_allocated() / 1e9 if on_gpu else 0.0})
         models.append(model)
         print(f"trial {trial + 1}: recall {result['recall']:.4f}  auc {result['auc']:.4f}  epochs {model.best_epoch}  {seconds:.0f}s  {settings}", flush=True)
 
     table = pd.DataFrame(tries)
     best = pick_best(table)
-    result = evaluate(models[best], test)
-    summary = {"settings": {k: table.loc[best, k] for k in SPACE}, "val_recall": table.loc[best, "recall"], "val_auc": table.loc[best, "auc"],
+    result = evaluate(models[best], test, None, trend, table.loc[best, "trend_window"], table.loc[best, "trend_strength"])
+    summary = {"settings": {k: table.loc[best, k] for k in [*SPACE, "trend_window", "trend_strength"]}, "val_recall": table.loc[best, "recall"], "val_auc": table.loc[best, "auc"],
                **{f"test_{k}": v for k, v in result.items()}, **table.loc[best, ["epochs", "fit_seconds", "gpu_memory_gb"]].to_dict()}
 
     out = root / "results"
