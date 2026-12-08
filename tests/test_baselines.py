@@ -98,3 +98,28 @@ def test_thumbs_with_factors_learns_that_taste_matters():
     flat, taste = (ThumbsMF(factors=f, reg=1.0, iterations=10, seed=0).fit(R) for f in (0, 2))
     gap = lambda m: m.score_pairs(newcomer, np.zeros(2, int), games) @ np.array([-1, 1])
     assert gap(taste) > gap(flat) + 0.3
+
+
+@pytest.mark.parametrize("alpha", [1.0, 20.0])
+def test_new_player_vector_matches_the_exact_formula(alpha):
+    rng = np.random.default_rng(0)
+    model = ImplicitALS(factors=3, reg=0.5, alpha=alpha, fold_steps=20)
+    model.games = rng.normal(size=(8, 3)).astype(np.float32)
+    model.fit_gram()
+    player = sp.csr_matrix(np.array([[1, 0, 1, 1, 0, 0, 0, 1]], dtype=np.float32))
+    Y, Yu = model.games.astype(float), model.games[[0, 2, 3, 7]].astype(float)
+    exact = np.linalg.solve(Y.T @ Y + 0.5 * np.eye(3) + alpha * Yu.T @ Yu, (1 + alpha) * Yu.sum(0))
+    assert np.allclose(model.score(player)[0], exact @ Y.T, atol=1e-3)
+
+
+def test_thumbs_player_effect_is_the_shrunk_average_after_the_game_effects():
+    rng = np.random.default_rng(0)
+    R = sp.csr_matrix(np.where(rng.random((100, 10)) < np.linspace(0.1, 0.6, 10), 1.0, 0.0).astype(np.float32) + 1e-9)
+    R.data = np.round(R.data)
+    model = ThumbsMF(factors=0, reg=4.0, iterations=5, fold_steps=10).fit(R)
+    newcomer = sp.csr_matrix(np.array([[1, 1, 0, 0, 1, 0]], dtype=np.float32) + 1e-9)
+    newcomer.data = np.round(newcomer.data)
+    games = np.arange(6)
+    effect = model.score_pairs(newcomer, np.zeros(6, int), games) - model.average - model.game_bias[games]
+    expected = (newcomer.data - model.average - model.game_bias[games]).sum() / (6 + 4.0)
+    assert np.allclose(effect, expected, atol=1e-4)

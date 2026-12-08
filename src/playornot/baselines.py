@@ -124,10 +124,15 @@ class ImplicitALS:
         self.factors, self.reg, self.alpha, self.iterations = int(factors), reg, alpha, int(iterations)
         self.cg_steps, self.fold_steps, self.seed = cg_steps, fold_steps, seed
 
-    def _solve(self, X, other, x0, steps):
+    def _solve(self, X, other, x0, steps, base=None):
         ones = np.ones(X.nnz, np.float32)
-        base = other.T @ other + self.reg * np.eye(self.factors, dtype=np.float32)
+        if base is None:
+            base = other.T @ other + self.reg * np.eye(self.factors, dtype=np.float32)
         return solve_rows(X.indptr, X.indices, self.alpha * ones, (1 + self.alpha) * ones, other, base, steps, x0)
+
+    def fit_gram(self):
+        """The shared part of every new player's system. The games no longer change, so compute it once."""
+        self.gram = self.games.T @ self.games + self.reg * np.eye(self.factors, dtype=np.float32)
 
     def fit(self, X, gram=None):
         rng = np.random.default_rng(self.seed)
@@ -137,11 +142,12 @@ class ImplicitALS:
         for _ in range(self.iterations):
             players = self._solve(X, self.games, players, self.cg_steps)
             self.games = self._solve(Xt, players, self.games, self.cg_steps)
+        self.fit_gram()
         return self
 
     def score(self, X):
         """New players get their numbers by solving their row with the games fixed."""
-        return self._solve(X, self.games, None, self.fold_steps) @ self.games.T
+        return self._solve(X, self.games, None, self.fold_steps, self.gram) @ self.games.T
 
 
 class ThumbsMF:

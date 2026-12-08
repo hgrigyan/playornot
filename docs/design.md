@@ -69,7 +69,7 @@ First many short trials on a sample of players, then the best few on all players
 
 ## Experiments
 
-**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%.
+**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. The count is rounded down (2 of 10, 3 of 19), so 18% of reviews are hidden on average.
 
 | Method | Predicts | What it is |
 |---|---|---|
@@ -78,7 +78,7 @@ First many short trials on a sample of players, then the best few on all players
 | EASE | play | A linear autoencoder without a middle layer (Steck, 2019) |
 | MF (play) | play | Matrix factorization for implicit data (Hu, Koren and Volinsky, 2008) |
 | Averages | thumbs | Game effect + player effect. This is matrix factorization with 0 factors |
-| MF (like) | thumbs | Matrix factorization on thumbs up and down |
+| MF (thumbs) | thumbs | Matrix factorization on thumbs up and down |
 | Plain autoencoder, VAE | both | Our models |
 
 - **Fair tuning:** every method gets the same 10 random settings tried on validation players. The best one is scored once on test players. We also report training time and memory.
