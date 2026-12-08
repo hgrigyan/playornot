@@ -34,4 +34,6 @@ def test_every_method_gets_the_same_number_of_tries_and_a_test_score(tmp_path):
     summary = pd.read_csv(tmp_path / "results" / "baselines.csv").set_index("method")
     assert set(summary.index) == set(SPACES) | {"Popularity"}
     assert summary["test"].between(0, 1).all() and summary["fit_seconds"].ge(0).all()
+    thumbs = summary["task"] == "like"
+    assert summary.loc[thumbs, "test_pr_auc"].between(0, 1).all() and summary.loc[~thumbs, "test_pr_auc"].isna().all()
     assert (tmp_path / "results" / "baselines.md").exists()

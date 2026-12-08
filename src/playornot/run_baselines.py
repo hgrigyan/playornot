@@ -11,7 +11,7 @@ import pandas as pd
 
 from playornot.baselines import EASE, ImplicitALS, ItemKNN, Popularity, ThumbsMF
 from playornot.data import build_group, load
-from playornot.metrics import evaluate_ranking, player_weighted_auc
+from playornot.metrics import evaluate_ranking, player_weighted_auc, player_weighted_pr_auc
 
 TRIALS = 10
 K = 20
@@ -49,10 +49,11 @@ def fit(method, settings, train, gram):
 
 
 def score(method, model, group):
-    """Recall@20 for play models, player-weighted ROC-AUC for thumbs-down models."""
+    """Play models: Recall@20 and NDCG@20. Thumbs-down models: ROC-AUC and PR-AUC. The first one picks the best setting."""
     if method in SPACES and SPACES[method]["task"] == "like":
         guesses = model.score_pairs(group.visible_thumbs, group.hidden_player, group.hidden_games)
-        return {"auc": player_weighted_auc(group.hidden_player, group.hidden_disliked, guesses)}
+        truth = (group.hidden_player, group.hidden_disliked, guesses)
+        return {"auc": player_weighted_auc(*truth), "pr_auc": player_weighted_pr_auc(*truth)}
     return evaluate_ranking(lambda rows, start: model.score(rows), group.visible, group.hidden, k=K)
 
 
@@ -81,30 +82,33 @@ def main(root=Path("."), trials=TRIALS):
 
         result = score(method, best.pop("model"), test)
         summary.append({"method": method, "task": SPACES.get(method, {}).get("task", "play"), **best,
-                        "test": next(iter(result.values())), "test_ndcg": result.get("ndcg")})
+                        "test": next(iter(result.values())), "test_ndcg": result.get("ndcg"), "test_pr_auc": result.get("pr_auc")})
 
     out = root / "results"
     out.mkdir(exist_ok=True)
     pd.DataFrame(tries).to_csv(out / "baseline_tuning.csv", index=False)
     table = pd.DataFrame(summary)
     table.to_csv(out / "baselines.csv", index=False)
-    write_markdown(table, trials, out / "baselines.md")
+    weight = 1 / np.bincount(test.hidden_player)[test.hidden_player]   # the same weights as the scores use
+    write_markdown(table, trials, out / "baselines.md", np.average(test.hidden_disliked, weights=weight))
     print(table.drop(columns="settings").to_string(index=False))
 
 
-def write_markdown(table, trials, path):
+def write_markdown(table, trials, path, dislike_share):
     lines = [
         "# Baseline results", "",
         f"Each method tried {trials} random settings, chosen on validation players. Popularity has no settings.",
-        "The best setting of each was then scored once on test players, with their latest 20% of reviews hidden.", "",
-        "| Method | Predicts | Validation | Test | Test NDCG@20 | Training time | Peak memory | Best settings |",
-        "|---|---|---|---|---|---|---|---|",
+        "The best setting of each was then scored once on test players, with their latest 20% of reviews hidden.",
+        "Validation and Test use the first measure: Recall@20 for play, ROC-AUC for thumbs (guessing scores 0.5).",
+        f"For PR-AUC, guessing scores the share of thumbs down among the hidden reviews: {dislike_share:.3f}.", "",
+        "| Method | Predicts | Validation | Test | Test NDCG@20 | Test PR-AUC | Training time | Peak memory | Best settings |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for row in table.itertuples():
         measure = "Recall@20" if row.task == "play" else "AUC"
         settings = ", ".join(f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.settings.items()) or "none"
-        ndcg = "" if pd.isna(row.test_ndcg) else f"{row.test_ndcg:.3f}"
-        lines.append(f"| {row.method} | {row.task} ({measure}) | {row.val:.3f} | {row.test:.3f} | {ndcg} | {row.fit_seconds:.1f} s | {row.peak_memory_gb:.2f} GB | {settings} |")
+        ndcg, pr = ("" if pd.isna(value) else f"{value:.3f}" for value in (row.test_ndcg, row.test_pr_auc))
+        lines.append(f"| {row.method} | {row.task} ({measure}) | {row.val:.3f} | {row.test:.3f} | {ndcg} | {pr} | {row.fit_seconds:.1f} s | {row.peak_memory_gb:.2f} GB | {settings} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

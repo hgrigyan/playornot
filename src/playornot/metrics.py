@@ -1,6 +1,6 @@
 """How we score every model, so that all of them are judged in exactly the same way."""
 import numpy as np
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import average_precision_score, roc_auc_score
 
 
 def evaluate_ranking(score_chunk, visible, hidden, k=20, chunk=4096):
@@ -29,5 +29,16 @@ def evaluate_ranking(score_chunk, visible, hidden, k=20, chunk=4096):
 
 def player_weighted_auc(player, disliked, score):
     """ROC-AUC for "is this a thumbs down?", where every player counts the same, however many reviews they have."""
-    weight = 1 / np.bincount(player)[player]
-    return float(roc_auc_score(disliked, score, sample_weight=weight))
+    return float(roc_auc_score(disliked, score, sample_weight=_player_weights(player)))
+
+
+def player_weighted_pr_auc(player, disliked, score):
+    """Average precision for "is this a thumbs down?", every player counting the same.
+
+    Guessing scores the share of thumbs down (about 0.15), not 0.5 as with ROC-AUC.
+    """
+    return float(average_precision_score(disliked, score, sample_weight=_player_weights(player)))
+
+
+def _player_weights(player):
+    return 1 / np.bincount(player)[player]

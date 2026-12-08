@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import average_precision_score, roc_auc_score
 
-from playornot.metrics import evaluate_ranking, player_weighted_auc
+from playornot.metrics import evaluate_ranking, player_weighted_auc, player_weighted_pr_auc
 
 
 def as_matrix(rows, n_games=5):
@@ -56,3 +56,18 @@ def test_every_player_counts_the_same_in_the_auc():
     expected = roc_auc_score(disliked, score, sample_weight=[1, 0.25, 0.25, 0.25, 0.25])
     assert player_weighted_auc(player, disliked, score) == pytest.approx(expected)
     assert player_weighted_auc(player, disliked, score) != pytest.approx(roc_auc_score(disliked, score))
+
+
+def test_pr_auc_counts_every_player_the_same():
+    player = np.array([0, 1, 1, 1, 1])
+    disliked = np.array([1, 0, 0, 1, 0])
+    score = np.array([0.2, 0.9, 0.1, 0.5, 0.3])
+    expected = average_precision_score(disliked, score, sample_weight=[1, 0.25, 0.25, 0.25, 0.25])
+    assert player_weighted_pr_auc(player, disliked, score) == pytest.approx(expected)
+
+
+def test_guessing_gives_a_pr_auc_near_the_share_of_dislikes():
+    rng = np.random.default_rng(0)
+    player = np.repeat(np.arange(2000), 5)
+    disliked = rng.random(len(player)) < 0.15
+    assert player_weighted_pr_auc(player, disliked, rng.random(len(player))) == pytest.approx(0.15, abs=0.02)
