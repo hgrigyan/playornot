@@ -56,6 +56,15 @@ liked games + disliked games + games with a hidden opinion + number of reviews
 - **Some thumbs are hidden at random,** so the model learns what "played, opinion unknown" means. The live demo uses this for "I haven't played it, but I'd like to".
 - The KL term is phased in gradually, and we log it for each dimension to catch collapse.
 
+### Time features
+
+Allowed only if they would be known at the moment of prediction: from the player's older reviews, or from training players before that player's cut-off date (the day of their last visible review).
+
+- **Recency weighting:** each visible review's input weight halves every *H* days before the cut-off, because taste drifts. *H* is tuned, including "no weighting". Used by the autoencoder and the VAE.
+- **Trend boost:** play scores get `strength × log(1 + training players' reviews of that game in the window before the cut-off)`. The window and strength are tuned on validation, including strength 0. It never touches thumbs.
+  - *What we found:* on EASE it never helped, and on its own it scores 0.056 Recall@20, the same as plain popularity (0.057). Games released after a cut-off have no earlier reviews, so the trend cannot see them, and must not. So **EASE + trend is not added to the baselines.**
+- **Left out on purpose:** hours as an input and games owned. Both were counted when the data was collected (end of 2022), so they include play and purchases after a player's cut-off, which is information from the future. Price and discount were collected in 2023 and say nothing about liking. Tags stay out, for the genre test.
+
 ### Tuning
 
 Random search over the **like weight**, the KL weight, the size of z, layer size, how many reviews are hidden in training, and the learning rate. Each neural model gets 10 random settings, like each baseline.
