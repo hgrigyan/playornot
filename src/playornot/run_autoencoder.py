@@ -1,0 +1,103 @@
+"""Tune the plain autoencoder on validation players and score the chosen setting once on test players.
+
+The same rules as the baselines: 10 random settings, the same data, the same scoring code.
+Run from the project folder:  python -m playornot.run_autoencoder   (with src on PYTHONPATH)
+"""
+import time
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+
+from playornot.autoencoder import AutoencoderModel
+from playornot.data import build_group, load
+from playornot.metrics import evaluate_ranking, player_weighted_auc, player_weighted_pr_auc
+from playornot.run_baselines import sample
+
+TRIALS = 10
+MAX_EPOCHS = 30
+PATIENCE = 3
+CHECK_PLAYERS = 10_000   # early stopping looks at this many validation players, to save time
+PLAY_TOLERANCE = 0.95    # a setting may be at most 5% worse at play than the best one
+
+SPACE = {
+    "hidden": ("choice", [300, 600, 1000]),
+    "latent": ("choice", [32, 64, 128, 200]),
+    "hide": ("uniform", 0.1, 0.7),
+    "lr": ("log", 3e-4, 3e-3),
+    "like_weight": ("log", 0.1, 30),
+}
+
+
+def pick_best(trials):
+    """The setting best at spotting thumbs down, among those whose play score is close to the best."""
+    close = trials["recall"] >= PLAY_TOLERANCE * trials["recall"].max()
+    return int(trials.loc[close, "auc"].idxmax())
+
+
+def evaluate(model, group, players=None):
+    end = group.visible.shape[0] if players is None else players
+    thumbs = group.visible_thumbs[:end]
+    play = evaluate_ranking(lambda rows, start: model.score(thumbs[start:start + rows.shape[0]]), group.visible[:end], group.hidden[:end])
+    if players is not None:
+        return play
+    guesses = model.score_pairs(group.visible_thumbs, group.hidden_player, group.hidden_games)
+    truth = (group.hidden_player, group.hidden_disliked, guesses)
+    return {**play, "auc": player_weighted_auc(*truth), "pr_auc": player_weighted_pr_auc(*truth)}
+
+
+def main(root=Path("."), trials=TRIALS, max_epochs=MAX_EPOCHS, device=None):
+    reviews, players, games = load(root)
+    train, val, test = (build_group(reviews, players, split, len(games)) for split in ("train", "val", "test"))
+    rng = np.random.default_rng(zlib.crc32(b"Autoencoder"))
+    on_gpu = torch.cuda.is_available() and device != "cpu"
+
+    tries, models = [], []
+    for trial in range(trials):
+        settings = sample(SPACE, rng)
+        if on_gpu:
+            torch.cuda.reset_peak_memory_stats()
+        started = time.perf_counter()
+        model = AutoencoderModel(**settings, epochs=max_epochs, patience=PATIENCE, device=device)
+        model.fit(train.visible_thumbs, check=lambda m: evaluate(m, val, CHECK_PLAYERS)["recall"])
+        seconds = time.perf_counter() - started
+        result = evaluate(model, val)
+        tries.append({**settings, **result, "epochs": model.best_epoch, "fit_seconds": seconds,
+                      "gpu_memory_gb": torch.cuda.max_memory_allocated() / 1e9 if on_gpu else 0.0})
+        models.append(model)
+        print(f"trial {trial + 1}: recall {result['recall']:.4f}  auc {result['auc']:.4f}  epochs {model.best_epoch}  {seconds:.0f}s  {settings}", flush=True)
+
+    table = pd.DataFrame(tries)
+    best = pick_best(table)
+    result = evaluate(models[best], test)
+    summary = {"settings": {k: table.loc[best, k] for k in SPACE}, "val_recall": table.loc[best, "recall"], "val_auc": table.loc[best, "auc"],
+               **{f"test_{k}": v for k, v in result.items()}, **table.loc[best, ["epochs", "fit_seconds", "gpu_memory_gb"]].to_dict()}
+
+    out = root / "results"
+    out.mkdir(exist_ok=True)
+    table.to_csv(out / "autoencoder_tuning.csv", index=False)
+    pd.DataFrame([summary]).to_csv(out / "autoencoder.csv", index=False)
+    write_markdown(summary, trials, out / "autoencoder.md")
+    print(summary)
+
+
+def write_markdown(s, trials, path):
+    settings = ", ".join(f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}" for k, v in s["settings"].items())
+    lines = [
+        "# Plain autoencoder results", "",
+        f"{trials} random settings were tried on validation players, with the same data and scoring code as the baselines.",
+        f"The chosen one is the best at spotting thumbs down among the settings whose Recall@20 is within {1 - PLAY_TOLERANCE:.0%} of the best.",
+        "It was then scored once on test players. Compare with [baselines.md](baselines.md): EASE 0.165 Recall@20, averages 0.824 ROC-AUC.", "",
+        "| Validation Recall@20 | Validation ROC-AUC | Test Recall@20 | Test NDCG@20 | Test ROC-AUC | Test PR-AUC | Epochs | Training time | GPU memory |",
+        "|---|---|---|---|---|---|---|---|---|",
+        f"| {s['val_recall']:.3f} | {s['val_auc']:.3f} | {s['test_recall']:.3f} | {s['test_ndcg']:.3f} | {s['test_auc']:.3f} | {s['test_pr_auc']:.3f} "
+        f"| {s['epochs']:.0f} | {s['fit_seconds']:.0f} s | {s['gpu_memory_gb']:.2f} GB |", "",
+        f"Settings: {settings}", "",
+    ]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
