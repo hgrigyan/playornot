@@ -57,6 +57,13 @@ def mixed_tastes(players=1500, kind=12):
     return sp.csr_matrix((thumbs, cols, np.concatenate([[0], np.cumsum(reviewed.sum(1))])), shape=reviewed.shape)
 
 
+def test_more_nos_than_in_training_push_no_harder():
+    step, centre = NoStep(torch.zeros(1), 2, False), torch.zeros(1, 2)
+    torch.nn.init.ones_(step.direction)
+    push = lambda n: step(centre, torch.zeros(1, n, dtype=torch.long), torch.ones(1, n, dtype=torch.bool))[0, 0].item()
+    assert push(2) == 2 and push(8) == 8 and push(25) == pytest.approx(8)
+
+
 @pytest.mark.parametrize("surprise", [False, True])
 def test_it_learns_that_a_no_makes_similar_games_less_likely(surprise):
     thumbs, kind = mixed_tastes(), 12

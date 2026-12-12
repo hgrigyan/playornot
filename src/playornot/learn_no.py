@@ -26,6 +26,7 @@ class NoStep(nn.Module):
     def forward(self, centre, no, given, log_play=None):
         """no: one row of games per player. given: which of them count (rows can have fewer "no"s than columns)."""
         weight = given.float()
+        weight = weight * (MOST_NO / weight.sum(1, keepdim=True).clamp(min=MOST_NO))   # more "no"s than in training push no harder
         if self.surprise is not None:
             more_than_usual = log_play.gather(1, no) - self.typical[no]
             weight = weight * 2 * torch.sigmoid(self.surprise[0] + self.surprise[1] * more_than_usual)

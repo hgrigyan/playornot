@@ -15,7 +15,7 @@ const id = (title) => reader.games.indexOf(title);
 
 test("the browser's cloud is where the full model puts it, and as big", () => {
   for (const c of expected) {
-    const cloud = reader.cloud(said(c));
+    const cloud = reader.cloud(said(c), c.no);
     const [x, y] = reader.flatten(cloud.centre);
     near(x, c.centre[0], 0.01, "x");
     near(y, c.centre[1], 0.01, "y");
@@ -26,7 +26,7 @@ test("the browser's cloud is where the full model puts it, and as big", () => {
 test("the browser's guesses are the full model's guesses", () => {
   for (const c of expected) {
     const answers = said(c);
-    const out = reader.guess(reader.cloud(answers).centre, answers);
+    const out = reader.guess(reader.cloud(answers, c.no).centre, answers);
     const top = [...out.play.keys()].sort((a, b) => out.play[b] - out.play[a]).slice(0, 20);
     assert.ok(top.filter((g) => c.top20.includes(g)).length >= 19, "top 20 differs");
     for (let g = 0; g < 50; g++) {
@@ -36,7 +36,7 @@ test("the browser's guesses are the full model's guesses", () => {
   }
 });
 
-test("every real answer shrinks the cloud, and 'never played it' changes nothing", () => {
+test("every real answer shrinks the cloud, and the more the better", () => {
   const answers = ["Factorio", "RimWorld", "Terraria", "Portal 2"].map((t) => ({ game: id(t), kind: LIKED }));
   const sizes = [0, 1, 2, 3, 4].map((n) => reader.cloud(answers.slice(0, n)).logWidth);
   for (let i = 1; i < sizes.length; i++) assert.ok(sizes[i] < sizes[i - 1]);
@@ -81,7 +81,7 @@ test("one series is asked about once", () => {
 test("results never suggest a game the visitor already answered, and list the want-to games apart", () => {
   const want = id("Satisfactory");
   const answers = [{ game: id("Factorio"), kind: LIKED }, { game: id("RimWorld"), kind: LIKED }, { game: want, kind: UNKNOWN, want: true }, { game: id("Dota 2"), kind: DISLIKED }];
-  const r = reader.results(answers, sameDice(100, 1));
+  const r = reader.results(answers, [], sameDice(100, 1));
   const known = new Set(answers.map((a) => a.game));
   assert.equal(r.play.length, 5);
   for (const p of r.play) assert.ok(!known.has(p.game) && p.votes >= 1 && p.votes <= 100);
@@ -92,25 +92,43 @@ test("results never suggest a game the visitor already answered, and list the wa
 
 test("disliking everything makes you pickier than liking everything", () => {
   const games = ["Factorio", "RimWorld", "Dota 2", "Portal 2"].map(id);
-  const all = (kind) => reader.results(games.map((game) => ({ game, kind })), sameDice(20, 1)).pickier;
+  const all = (kind) => reader.results(games.map((game) => ({ game, kind })), [], sameDice(20, 1)).pickier;
   assert.ok(all(DISLIKED) > 0.95 && all(LIKED) < 0.5);
 });
 
 const likes = ["Cyberpunk 2077", "The Witcher® 3: Wild Hunt", "Hollow Knight"].map((t) => ({ game: id(t), kind: LIKED }));
 const dota = { game: id("Dota 2"), kind: AVOIDED };
 
-test("'I don't want to' teaches the VAE nothing: same cloud, same guesses, same pickiness", () => {
-  const before = reader.cloud(likes), after = reader.cloud([...likes, dota]);
-  assert.deepEqual(after.centre, before.centre);
-  assert.deepEqual(after.width, before.width);
-  assert.deepEqual(reader.guess(after.centre, [...likes, dota]), reader.guess(before.centre, likes));
+const places = (cloud, titles) => {
+  const play = reader.playScores(cloud.centre), order = [...play.keys()].sort((a, b) => play[b] - play[a]);
+  return titles.map((t) => order.indexOf(id(t)));
+};
+
+test("a 'no' moves the cloud away from similar games, without resizing it", () => {
+  const alike = ["Dota Underlords", "Paladins®", "SMITE®"], before = reader.cloud(likes);
+  for (const after of [reader.cloud([...likes, dota]), reader.cloud(likes, [dota.game])]) {   // "don't want to" and "never played it"
+    assert.deepEqual(after.width, before.width);
+    const was = places(before, alike), is = places(after, alike);
+    assert.ok(is.reduce((a, b) => a + b) > was.reduce((a, b) => a + b), `${was} became ${is}`);
+  }
+  assert.deepEqual(reader.cloud([...likes, dota]).centre, reader.cloud(likes, [dota.game]).centre);
+});
+
+test("many 'no's push no harder than the 8 the model was trained on, and none do anything before a real answer", () => {
+  const far = (cloud, from) => Math.hypot(...cloud.centre.map((c, i) => c - from.centre[i])), from = reader.cloud(likes);
+  const no = [...reader.askable].filter((g) => !likes.some((a) => a.game === g));
+  assert.ok(far(reader.cloud(likes, no.slice(0, 60)), from) < 1.5 * far(reader.cloud(likes, no.slice(0, 8)), from));
+  assert.deepEqual(reader.cloud([dota], no.slice(0, 5)).centre, reader.cloud([]).centre);
+});
+
+test("a 'no' says nothing about how hard you are to please", () => {
   const dice = sameDice(20, 1);
-  assert.equal(reader.results([...likes, dota], dice).pickier, reader.results(likes, dice).pickier);
+  assert.equal(reader.results([...likes, dota], [], dice).pickier, reader.results(likes, [], dice).pickier);
 });
 
 test("a game you don't want is never suggested, and the results say what players like you thought of it", () => {
-  const dice = sameDice(50, 1), top = reader.results(likes, dice).play[0].game;
-  const r = reader.results([...likes, { game: top, kind: AVOIDED }], dice);
+  const dice = sameDice(50, 1), top = reader.results(likes, [], dice).play[0].game;
+  const r = reader.results([...likes, { game: top, kind: AVOIDED }], [], dice);
   assert.ok(r.play.every((p) => p.game !== top) && r.warning?.game !== top && r.wants.length === 0);
   assert.deepEqual(r.avoided.map((a) => a.game), [top]);
   assert.ok(r.avoided[0].enjoy > 0 && r.avoided[0].enjoy < 1);

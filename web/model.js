@@ -1,7 +1,8 @@
 // The trained VAE, running in plain JavaScript. Made by src/playornot/export_web.py, checked in web/tests/.
 
 export const LIKED = "liked", DISLIKED = "disliked", UNKNOWN = "unknown";
-export const AVOIDED = "avoided";   // "haven't, and I don't want to": the VAE never sees these, see docs/design.md
+export const AVOIDED = "avoided";   // "haven't, and I don't want to": moves the cloud like "never played it", see docs/design.md
+const MOST_NO = 8;                  // the learned step was trained on up to this many "no"s
 const PLAYED = 3;                   // games really played before there is anything to say about you
 
 const heard = (answers) => answers.filter((a) => a.kind !== AVOIDED);
@@ -52,11 +53,12 @@ export class MindReader {
     }
     this.hidden = this.inputBias.length;
     this.size = this.toCloudBias.length / 2;
+    this.place = new Map([...this.askable].map((g, b) => [g, b]));
   }
 
   // Where the player probably is (centre) and how unsure the VAE is about it (width).
-  cloud(all) {
-    const answers = heard(all);
+  cloud(all, never = []) {
+    const answers = heard(all), no = [...all.filter((a) => a.kind === AVOIDED).map((a) => a.game), ...never];
     const n = answers.length, sum = new Float32Array(this.hidden);
     for (const { game, kind } of answers) {
       const slot = game + this.games.length * (kind === LIKED ? 0 : kind === DISLIKED ? 1 : 2);
@@ -65,7 +67,22 @@ export class MindReader {
     for (let h = 0; h < this.hidden; h++) sum[h] = Math.tanh(sum[h] / Math.sqrt(n || 1) + this.inputCount[h] * Math.log1p(n) + this.inputBias[h]);
     const out = layer(this.toCloud, this.toCloudBias, sum);
     const centre = out.slice(0, this.size), width = out.slice(this.size).map((v) => Math.exp(v / 2));
+    if (n) this.sayNo(centre, no);
     return { centre, width, logWidth: width.reduce((a, w) => a + Math.log(w), 0) / this.size };
+  }
+
+  // Move the centre by the learned step of every game the player has not played. A "no" counts more for a game the VAE
+  // expected them to play. Only games the page asks about have a learned step.
+  sayNo(centre, no) {
+    const asked = no.filter((g) => this.place.has(g));
+    if (!asked.length) return;
+    const play = this.playScores(centre), most = play.reduce((a, b) => Math.max(a, b));
+    const total = most + Math.log(play.reduce((s, v) => s + Math.exp(v - most), 0)), [start, slope] = this.noSurprise;
+    const share = Math.min(1, MOST_NO / asked.length);
+    for (const g of asked) {
+      const b = this.place.get(g), weight = share * 2 * chance(start + slope * (play[g] - total - this.noTypical[b]));
+      for (let i = 0; i < this.size; i++) centre[i] += weight * this.noStep[b * this.size + i];
+    }
   }
 
   version(cloud, dice) {
@@ -168,8 +185,8 @@ export class MindReader {
     return y[y.length - 1];
   }
 
-  results(answers, dice, warned = []) {
-    const known = new Set([...answers.map((a) => a.game), ...this.hiddenGames]), cloud = this.cloud(answers);
+  results(answers, never, dice, warned = []) {
+    const known = new Set([...answers.map((a) => a.game), ...this.hiddenGames]), cloud = this.cloud(answers, never);
     const { play, dislike, hate } = this.guess(cloud.centre, answers);
 
     const votes = new Uint16Array(this.games.length);
