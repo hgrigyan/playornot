@@ -165,6 +165,8 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
 - *Is it personal?* Of two people who played the same game, one a hate-player: how often does that one get the higher chance? Knowing only the game scores exactly 0.5.
 - **When a lead counts as a win:** it must hold with each of 3 trained VAEs (95% range above zero) and be more than **0.0035** for PR-AUC, or **0.006** for "is it personal?". These are the largest effects of luck measured on validation players (`results/hate_play_noise.json`). The rule was committed before the test run.
 
+*Result* (`results/hate_play.md`): the VAE beat the averages on both measures, PR-AUC 0.122 vs 0.112 and "is it personal?" 0.707 vs 0.662. Its strongest warnings promise about twice too much.
+
 **5. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
 
 **6. Finale.** A taste map, a blend between two players, and a live question session.

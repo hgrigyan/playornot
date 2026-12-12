@@ -14,6 +14,7 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 - [x] Check that the uncertainty is real, after tuning: [results/uncertainty.md](results/uncertainty.md)
 - [ ] **Reminder, right after the VAE is trained and before drawing the map:** genre test. Can a small classifier guess a game's tags only from where the VAE placed it?
 - [x] Question experiment: [results/questions.md](results/questions.md)
+- [x] Hate-play: [results/hate_play.md](results/hate_play.md)
 - [ ] Taste map and live demo
 
 ## Get the data
