@@ -170,13 +170,25 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
 **5. Finale: the mind reader.** A web page (`web/`) that runs the VAE in the visitor's browser, with no server.
 
 - *Start:* the visitor types one game they have played. Then it asks about the 300 most famous games, one at a time, by their number of reviews on Steam itself.
-- *Five answers:* liked it, didn't like it, played it with no opinion, haven't but want to, never played it. "Want to" is treated like "played, opinion unknown", which is an assumption: the data has no wishlists. "Never" teaches the VAE nothing.
+- *Six answers:* liked it, didn't like it, played it with no opinion, haven't but want to, haven't and don't want to, never played it. "Want to" is treated like "played, opinion unknown", which is an assumption: the data has no wishlists. "Never" teaches the VAE nothing.
+- *"I don't want to" is kept away from the VAE.* It is an opinion about a game the visitor has not played, and Steam has no such data. As a stand-in we used famous games close to a player's taste that they never reviewed: 8,000 validation players, 5 known games, 3 such games, 3 trained VAEs. Only never suggesting them gave Recall@20 0.090. Counting them as dislikes gave 0.083. Moving the cloud away from players who would play them gave 0.090 at best (no real difference) and less when stronger. (These games were also never reviewed *later*, which gives part of the answer away, see experiment 6. That flatters the last two options, and they lost anyway.) So the page never suggests the game, asks next about something close to the liked games, and shows how many similar players who tried it liked it. It counts as an answer, but the results also need 3 games really played.
 - *Which question next:* Hayk's nearest-then-jump rule. In a simulated chat where "never played" is a possible answer, it did as well as any other strategy, and random questions did worst.
 - *Only games people know:* after trying it, Hayk had never heard of most games it asked about. Now it starts with the 100 or so most famous games, goes 20 further down the list with every real answer, and 30 back up with every "never played it". On 12,000 validation players and 15 questions, the typical game asked about went from 185,000 to 563,000 reviews on Steam, and games with under 60,000 reviews went from 15% to none. The price: play Recall@20 fell from 0.074 to 0.070. The simulation cannot show whether visitors recognise more games, because it only knows who wrote a review.
 - *The cloud:* 100 dots, each a possible version of the visitor drawn from their real cloud, flattened to the two directions in which players differ most (14% of all differences). Blob and contour lines both come from the density of the dots. Its heartbeat is faster (92 beats a minute) while the VAE is unsure and calms down as the cloud shrinks.
 - *The page is the architecture,* top to bottom: 15,001 → 300 → 128 → 300 → 20,000, and 10,636,356 learned numbers.
 - *Results after 8 real answers* (or on request from 3): five games to play and like, with how many of the 100 versions agree; the want-to list, sorted; one hate-play warning with "was I right?"; and how hard the visitor is to please.
 - *Honest numbers:* the hate-play chance is corrected on validation players first, because the strongest warnings promise about twice too much.
+
+**6. Can the VAE learn from "I haven't played it"?** The page gets many of these answers, and they teach the VAE nothing.
+
+- *Not tried: a plain retrain with an extra input.* Play is scored only on the reviews the VAE is shown, which keeps the cloud honest. Nothing in that score would reward listening to a "no", so it would learn to ignore it.
+- *What we trained:* the VAE stays frozen, and a small extra part learns which way each "no" should move the cloud. It is scored on the player's games that were **not** shown. Without a "no" it does nothing.
+  - *Plain step:* every game has its own learned direction, and the steps are added up.
+  - *Surprise step:* the same, but a "no" counts more if the VAE expected this player to play that game. This one won on validation players.
+- *Stand-in for a "no":* one of the 300 games the page asks about that the player had not reviewed. Real refusals are not in the data.
+- *Main score:* Recall@20 with 5 known games and 3 "no"s close to them, against only never suggesting those 3 games. Also checked: 1 and 8 close "no"s, and 3 random ones.
+- **Rule, written before training:** it is an *improvement* if the average lead is above **0.002** and the 95% range is above zero with each of the 3 VAEs (the rule of the question experiment). It is *safe* if no 95% range reaches below **-0.001**, in all four situations and with each VAE. The page uses it only if it is safe.
+- *Result* (`results/learn_no.md`): **not an improvement, and just not safe.** So the page does not use it.
 
 **Dropped:** the genre test. It would not improve anything, and its result was predictable.
 

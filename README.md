@@ -15,6 +15,7 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 - [x] Question experiment: [results/questions.md](results/questions.md)
 - [x] Hate-play: [results/hate_play.md](results/hate_play.md)
 - [x] Live demo: a [mind reader](web/) that runs in the browser
+- [x] Learning from "I haven't played it" (no real gain, not used): [results/learn_no.md](results/learn_no.md)
 - [ ] Final notebook
 
 ## Play it
@@ -58,6 +59,7 @@ PYTHONPATH=src python -m playornot.run_questions test    # the question experime
 PYTHONPATH=src python -m playornot.run_hate_play tune    # hate-play in three steps: tune,
 PYTHONPATH=src python -m playornot.run_hate_play noise   # train the 3 VAEs (the demo uses the first),
 PYTHONPATH=src python -m playornot.run_hate_play test    # and compare them with the averages
+PYTHONPATH=src python -m playornot.run_learn_no tune     # the learned step for games people haven't played (then test)
 PYTHONPATH=src python -m playornot.export_web       # packs the trained VAE for the web page
 jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
 ```
