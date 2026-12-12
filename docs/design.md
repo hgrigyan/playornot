@@ -56,32 +56,77 @@ liked games + disliked games + games with a hidden opinion + number of reviews
 - **Some thumbs are hidden at random,** so the model learns what "played, opinion unknown" means. The live demo uses this for "I haven't played it, but I'd like to".
 - The KL term is phased in gradually, and we log it for each dimension to catch collapse.
 
+### Time features
+
+Allowed only if they would be known at the moment of prediction: from the player's older reviews, or from training players before that player's cut-off date (the day of their last visible review).
+
+- **Recency weighting:** each visible review's input weight halves every *H* days before the cut-off, because taste may drift.
+  - *What we found:* with the winning autoencoder settings fixed, no half-life beat "no weighting" by more than chance, and half-lives of a year or less made play predictions worse (`results/time_features.md`). It stays in the code but is left out of the searches.
+- **Trend boost:** play scores get `strength × log(1 + training players' reviews of that game in the window before the cut-off)`. The window and strength are tuned on validation, including strength 0. It never touches thumbs.
+  - *What we found:* on EASE it never helped, and on its own it scores 0.056 Recall@20, the same as plain popularity (0.057). Games released after a cut-off have no earlier reviews, so the trend cannot see them, and must not. So **EASE + trend is not added to the baselines.**
+- **Left out on purpose:** hours as an input and games owned. Both were counted when the data was collected (end of 2022), so they include play and purchases after a player's cut-off, which is information from the future. Price and discount were collected in 2023 and say nothing about liking. Tags stay out, for the genre test.
+
 ### Tuning
 
-Random search over the **like weight**, the KL weight, the size of z, layer size, learning rate and dropout.
+Random search over the **like weight**, the KL weight, the size of z, layer size, how many reviews are hidden in training, and the learning rate. Each neural model gets 10 random settings, like each baseline.
 
-Losses cannot be compared between different like weights, because the weight changes the loss itself. Every trial is therefore judged by the same outside measure:
+Losses cannot be compared between different like weights, because the weight changes the loss itself. Every setting is therefore judged on validation players by the shared scoring code. The rule is the same for the plain autoencoder and the VAE:
 
-- **Score:** how well the model predicts a validation player's hidden thumbs after seeing 5 of their older reviews (log loss, unweighted). The hidden ones are the latest 20%, as in the test.
-- **Limit:** play predictions (Recall@20) may be at most 5% worse than with like weight 1.
+- Keep the settings whose Recall@20 is within 5% of the best one found.
+- Among those, choose the best at spotting thumbs down (ROC-AUC).
 
-First many short trials on a sample of players, then the best few on all players. Test players are used once, at the very end.
+Training stops early when Recall@20 on 10,000 validation players stops improving for 3 passes. Test players are used once, at the very end.
+
+### What each part of the VAE is scored on
+
+- **Play:** only the reviews it is shown, added up, which keeps the clouds honest.
+- **Thumbs down:** all of the player's reviews, hidden ones included. Scored only on shown reviews, the VAE learned to copy the thumbs in its input: across 10 tries, a higher like weight meant a worse thumbs score on new games (correlation −0.92), and the best was 0.804 ROC-AUC, below the plain averages. With the same 10 settings scored on all reviews, every try reached 0.815–0.825, and cloud width still tracked review count (−0.95 for the winner, unchanged). Only the two tries with an extreme like weight (12 and 23) lost some of it (about −0.78).
+- **Played a lot:** all reviews, with two answers per game (if liked, if disliked), each starting from the game's average. At first it was one answer, scored on shown reviews only. Retrained with the same 10 settings, play, thumbs and clouds did not change.
+
+### What counts as success for the VAE
+
+The VAE is scored only on the reviews it is shown, which keeps its uncertainty honest. The plain autoencoder learns to predict hidden reviews directly. **So the VAE may predict a little worse, in exchange for knowing how unsure it is.**
+
+- Its Recall@20 may be at most 10% below the plain autoencoder's, **if** the uncertainty check (experiment 2) passes.
+- We try the backup version (neural process) only if the uncertainty check fails, because then the VAE has no advantage left.
 
 ## Experiments
 
-**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. Scores are averaged per player, so a few very active players do not decide the result. Compare popularity, game + player averages, EASE (a strong linear recommender), a plain autoencoder and the VAE. The bar for thumbs is about 0.82 ROC-AUC: combining game and player averages scored 0.818 in an early check with the latest 20% hidden.
+**1. Prediction.** Show the oldest 80% of a test player's reviews and predict the latest 20%. The count is rounded down (2 of 10, 3 of 19), so 18% of reviews are hidden on average.
+
+| Method | Predicts | What it is |
+|---|---|---|
+| Popularity | play | The most reviewed games for everyone. A sanity check only, not tuned |
+| Item-kNN | play | Games that share players with the ones you reviewed |
+| EASE | play | A linear autoencoder without a middle layer (Steck, 2019) |
+| MF (play) | play | Matrix factorization for implicit data (Hu, Koren and Volinsky, 2008) |
+| Averages | thumbs | Game effect + player effect. This is matrix factorization with 0 factors |
+| MF (thumbs) | thumbs | Matrix factorization on thumbs up and down |
+| Plain autoencoder, VAE | both | Our models |
+
+- **Fair tuning:** every method gets the same 10 random settings tried on validation players. The best one is scored once on test players. We also report training time and memory.
+- **Play** is scored with Recall@20 and NDCG@20, averaged per player.
+- **Thumbs** are scored with ROC-AUC, where each review is weighted by 1 / (that player's number of hidden reviews), so every player counts the same. A per-player AUC is not possible, because most players have only 2 to 5 hidden reviews.
+- The scoring code is shared by all models (`src/playornot/metrics.py`), and the results are in `results/baselines.md`.
+
+This is a project about an idea, not a study of recommenders, so the baselines are measuring sticks and nothing more.
 
 **2. Is the uncertainty real?** The cloud should shrink as reviews are added, and confident predictions should be right more often. We repeat this after tuning, because a high like weight can cause overconfidence.
 
+*Result* (`results/uncertainty.md`): clouds shrink and predictions improve with every extra review. But between players with equally many reviews, a narrower cloud does not mean better play predictions, so that check failed. The model's confidence in its own top 20 does track real hits. Clouds are about a quarter too narrow.
+
 **3. Question strategies.** For test players with at least 20 reviews, hide the latest 30% for scoring and ask up to 10 questions about the older ones.
 
-| Strategy | Rule |
+| Strategy | Asks about |
 |---|---|
-| Random | Any game |
+| Random | Any game (5 different random orders, averaged) |
 | Popular | The most reviewed game not asked yet |
 | Popular and divisive | Well known *and* splits opinions |
-| Nearest, then jump | See below |
-| Disagreement | The game on which samples from the cloud disagree most |
+| Nearest, then jump | See below. "Close" means that many of the same players reviewed both games, so this rule needs no neural network to choose |
+| VAE's choice | The question expected to shrink the player's cloud the most: imagine a liked and a disliked answer, and weigh them by how likely each is |
+
+- We only ask about games the player really reviewed, so every question has a true answer. Asking about any well-known game, where "no review" counts as "never played", is a possible side test. It would be too pessimistic: the 10 most popular games get 0.8 yeses on average.
+- EASE is shown as a reference, answering after random and popular questions.
 
 *Nearest, then jump:* start with the most popular game. After a like, ask about the closest game not asked yet. After a dislike, jump: take the games the model still expects the player to like, and pick the one with the highest
 
@@ -96,15 +141,62 @@ This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/pu
 - The authors advise starting with a small λ (0.3) to look around, then a larger one (0.7) to focus. We try that as well as fixed values, and choose on validation players.
 - Their evidence is limited: a pilot with five students, and text instead of games. We treat it as an idea to test, not as proof.
 
-**The winner is decided now:** the strategy that best predicts hidden thumbs after 5 questions. The full curve from 0 to 10 is shown too.
+**The winner is decided now: the strategy whose model best guesses which hidden games the player reviewed (Recall@20) after 5 questions.** The full curve from 0 to 10 questions is shown too.
 
-**4. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
+**When a lead counts as a win.** All strategies are judged on the same players and the same hidden games. Luck was measured first, on validation players (`results/questions_noise.json`): other random questions move the score by up to 0.001, other players by 0.0016, and another trained VAE by 0.002. A strategy wins against another only if
 
-**5. Finale.** A taste map, a blend between two players, and a live question session.
+1. its average lead is more than **0.002**, and
+2. with each of 3 separately trained VAEs, the 95% range of the lead is above zero.
+
+Otherwise it is a tie. This rule was committed before any strategy was compared.
+
+*Result* (`results/questions.md`): random questions won against every other strategy. The VAE's choice made the smallest clouds, but was surer without being more right, because unusual questions give a distorted picture of the player.
+
+- *Why play and not thumbs:* the experiment asks how fast a model learns someone's *taste*, and taste decides what people play. The baselines showed that taste barely helps with thumbs (matrix factorization 0.812 vs plain averages 0.824 ROC-AUC), so every strategy might score the same there.
+- Thumbs (ROC-AUC and PR-AUC) are always reported as a second score, next to the baselines.
+- If a strategy or the VAE turns out clearly better at thumbs, we report it as a separate finding. The main score does not change after we see results.
+
+**4. Hate-play.** For each hidden review of a test player, guess whether it is hate-play (thumbs down, and played a lot).
+
+- *How the VAE does it:* chance of a dislike × chance of playing it a lot **if disliked**. Both come from the VAE, and the second is learned from disliked games only, so nothing assumes that the two are unrelated.
+- *Rivals:* each game's own hate-play rate, and the averages (how disliked is the game, how critical is the player, how many of the game's haters played it a lot). Each gets 10 tuning tries on validation players.
+- *Hours of the player's older games are not used by any model,* because they include play after the cut-off. The averages with those hours are shown only as "what you would get by peeking".
+- *Main score:* PR-AUC, because only about 2% of reviews are hate-play.
+- *Is it personal?* Of two people who played the same game, one a hate-player: how often does that one get the higher chance? Knowing only the game scores exactly 0.5.
+- **When a lead counts as a win:** it must hold with each of 3 trained VAEs (95% range above zero) and be more than **0.0035** for PR-AUC, or **0.006** for "is it personal?". These are the largest effects of luck measured on validation players (`results/hate_play_noise.json`). The rule was committed before the test run.
+
+*Result* (`results/hate_play.md`): the VAE beat the averages on both measures, PR-AUC 0.122 vs 0.112 and "is it personal?" 0.707 vs 0.662. Its strongest warnings promise about twice too much.
+
+**5. Finale: the mind reader.** A web page (`web/`) that runs the VAE in the visitor's browser, with no server.
+
+- *Start:* the visitor types one game they have played. Then it asks about the 300 most famous games, one at a time, by their number of reviews on Steam itself.
+- *Five answers:* liked it, didn't like it, played it with no opinion, haven't but want to, never played it. "Want to" is treated like "played, opinion unknown", which is an assumption: the data has no wishlists. "Never" teaches the VAE nothing.
+- *Which question next:* Hayk's nearest-then-jump rule. In a simulated chat where "never played" is a possible answer, it did as well as any other strategy, and random questions did worst.
+- *Only games people know:* after trying it, Hayk had never heard of most games it asked about. Now it starts with the 100 or so most famous games, goes 20 further down the list with every real answer, and 30 back up with every "never played it". On 12,000 validation players and 15 questions, the typical game asked about went from 185,000 to 563,000 reviews on Steam, and games with under 60,000 reviews went from 15% to none. The price: play Recall@20 fell from 0.074 to 0.070. The simulation cannot show whether visitors recognise more games, because it only knows who wrote a review.
+- *The cloud:* 100 dots, each a possible version of the visitor drawn from their real cloud, flattened to the two directions in which players differ most (14% of all differences). Blob and contour lines both come from the density of the dots. Its heartbeat is faster (92 beats a minute) while the VAE is unsure and calms down as the cloud shrinks.
+- *The page is the architecture,* top to bottom: 15,001 → 300 → 128 → 300 → 20,000, and 10,636,356 learned numbers.
+- *Results after 8 real answers* (or on request from 3): five games to play and like, with how many of the 100 versions agree; the want-to list, sorted; one hate-play warning with "was I right?"; and how hard the visitor is to please.
+- *Honest numbers:* the hate-play chance is corrected on validation players first, because the strongest warnings promise about twice too much.
+
+**Dropped:** the genre test. It would not improve anything, and its result was predictable.
 
 ## If the VAE loses
 
 Spend at most one evening improving it, then report the result as it is. The other experiments still stand.
+
+## The final notebook
+
+The assignment asks for one notebook with all outputs already shown. Full tuning takes hours, so the notebook:
+
+- **retrains only the winning setting** of each model (a few minutes in total) and scores it on test players;
+- **loads the tuning tables** from `results/`, so the reader can see how each winner was chosen;
+- shows the key model code, so it makes sense without opening the other files.
+
+The command that reran each tuning is named next to its table.
+
+## Schedule
+
+The course deadline has passed, and the project continues without one. Left to do: the live demo, then the final notebook.
 
 ## Known limits
 

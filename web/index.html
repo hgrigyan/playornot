@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlayOrNot</title>
+<meta name="description" content="Name a game you've played. A small neural network guesses what you'd play next, and what you'd sink hours into and still hate.">
+<meta name="theme-color" content="#b79ad6">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23b79ad6'/><path d='M7 17c0-7 5-11 10-10s9 4 8 10-5 9-10 8-8-2-8-8z' fill='%233c1750'/><circle cx='13' cy='15' r='1.6' fill='%23e9dbf8'/><circle cx='19' cy='13' r='1.6' fill='%23e9dbf8'/><circle cx='17' cy='20' r='1.6' fill='%23e9dbf8'/></svg>">
+<link rel="preload" href="fonts/handjet.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>PlayOrNot</h1>
+    <p>A VAE that learns your taste in games, one answer at a time.</p>
+  </header>
+
+  <!-- The page is the model: what you say goes in at the top, the cloud is its middle, its guesses come out below. -->
+  <aside class="layers" aria-label="The model, from top to bottom">
+    <span><b>15,001</b><i>numbers go in: your answers</i></span>
+    <span><b>300</b><i>squeezed</i></span>
+    <span><b>128</b><i>squeezed into your cloud</i></span>
+    <span><b>300</b><i>unfolded again</i></span>
+    <span><b>20,000</b><i>numbers come out: its guesses</i></span>
+  </aside>
+
+  <form id="say" autocomplete="off">
+    <label for="title">Name a game you’ve played</label>
+    <div class="field">
+      <input id="title" type="text" role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list" disabled placeholder="Loading…" spellcheck="false">
+      <ul id="matches" role="listbox" aria-label="Matching games" hidden></ul>
+    </div>
+  </form>
+
+  <canvas id="cloud" role="img" aria-label="Your cloud: 100 dots, each a possible version of you. It shrinks as the model gets surer."></canvas>
+
+  <section id="stage" aria-live="polite"></section>
+
+  <p class="count"><b>10,636,356</b><i>learned numbers</i></p>
+
+  <footer>
+    <p>Learned from 12.4 million Steam reviews up to the end of 2022, so it has never heard of anything newer. It runs inside your browser, and your answers stay there.</p>
+    <p>The faint dots are real, anonymous players. You see 2 of the cloud’s 128 directions. <a href="https://github.com/hgrigyan/playornot">How it was made</a></p>
+  </footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,3 +1,8 @@
 * text=auto
 *.ipynb text eol=lf
 manual/*.csv text eol=lf
+*.bin binary
+*.woff2 binary
+web/** text=auto eol=lf
+web/**/*.bin binary
+web/**/*.woff2 binary

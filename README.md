@@ -8,12 +8,25 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 
 - [x] Explore the data: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb)
 - [x] Fill in missing tags, clean and split the data
-- [ ] Simple baselines and a plain autoencoder
-- [ ] VAE, with the like weight and other settings tuned by random search
-- [ ] Check that the uncertainty is real (again after tuning)
-- [ ] **Reminder, right after the VAE is trained and before drawing the map:** genre test. Can a small classifier guess a game's tags only from where the VAE placed it?
-- [ ] Question experiment
-- [ ] Taste map and live demo
+- [x] Baselines, tuned the same way: [results/baselines.md](results/baselines.md)
+- [x] Plain autoencoder: [results/autoencoder.md](results/autoencoder.md)
+- [x] VAE, with the like weight and other settings tuned by random search: [results/vae.md](results/vae.md)
+- [x] Check that the uncertainty is real, after tuning: [results/uncertainty.md](results/uncertainty.md)
+- [x] Question experiment: [results/questions.md](results/questions.md)
+- [x] Hate-play: [results/hate_play.md](results/hate_play.md)
+- [x] Live demo: a [mind reader](web/) that runs in the browser
+- [ ] Final notebook
+
+## Play it
+
+**[hgrigyan.github.io/playornot](https://hgrigyan.github.io/playornot/)**
+
+The mind reader is a web page that runs the trained VAE in your browser. To run it yourself, from the project folder:
+
+```bash
+python -m http.server 8732 --directory web     # then open http://localhost:8732
+node --test web/tests/*.test.mjs               # checks the browser against the full Python model
+```
 
 ## Get the data
 
@@ -32,12 +45,20 @@ curl -L -o data/raw_tags/games.csv "https://huggingface.co/datasets/FronkonGames
 
 ## Run it
 
-Written with Python 3.14.
+Written with Python 3.14. On Windows, `pip` installs PyTorch without GPU support; for the GPU version, install `torch` first with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
 
 ```bash
 pip install -r requirements.txt
 python -m pytest                                  # run the tests
 PYTHONPATH=src python -m playornot.preprocess     # about 2 minutes, writes data/processed
+PYTHONPATH=src python -m playornot.run_baselines  # about 1 hour on a CPU, writes results/
+PYTHONPATH=src python -m playornot.run_autoencoder  # about 15 minutes on a GPU, writes results/
+PYTHONPATH=src python -m playornot.run_vae          # the VAE, needs a GPU
+PYTHONPATH=src python -m playornot.run_questions test    # the question experiment (first noise, then tune)
+PYTHONPATH=src python -m playornot.run_hate_play tune    # hate-play in three steps: tune,
+PYTHONPATH=src python -m playornot.run_hate_play noise   # train the 3 VAEs (the demo uses the first),
+PYTHONPATH=src python -m playornot.run_hate_play test    # and compare them with the averages
+PYTHONPATH=src python -m playornot.export_web       # packs the trained VAE for the web page
 jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
 ```
 
@@ -50,6 +71,8 @@ In PowerShell, run `$env:PYTHONPATH = "src"` first and leave out the `PYTHONPATH
 | `src/playornot` | The code |
 | `tests` | Tests for the code and the hand-written files |
 | `manual` | Hand-checked lists: 12 entries that are not games, and tags for 18 games |
+| `web` | The mind reader page, with the trained model packed for the browser |
 | `notebooks` | Notebooks with their outputs |
+| `results` | Scores of every model |
 
 See [docs/AI_USAGE.md](docs/AI_USAGE.md) for how AI was used in this project.

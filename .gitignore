@@ -10,3 +10,8 @@ __pycache__/
 # Model weights
 checkpoints/
 *.pt
+
+# Long run logs
+results/run_log.txt
+results/autoencoder_log.txt
+results/vae_log.txt
