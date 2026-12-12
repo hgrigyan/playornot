@@ -79,6 +79,7 @@ def tune(root, name, title, model_class, space, trials, max_epochs, device, fit_
         settings = sample(space, rng)
         if on_gpu:
             torch.cuda.reset_peak_memory_stats()
+            already_used = torch.cuda.memory_allocated()   # by the models of earlier tries, which are kept
         started = time.perf_counter()
         model = model_class(**settings, epochs=max_epochs, patience=PATIENCE, device=device)
         model.fit(train.visible_thumbs, check=lambda m: evaluate(m, val, CHECK_PLAYERS)["recall"], ages=train.visible_age, **fit_inputs(train))
@@ -87,7 +88,7 @@ def tune(root, name, title, model_class, space, trials, max_epochs, device, fit_
         window, strength = max(boosts, key=lambda b: evaluate(model, val, CHECK_PLAYERS, trend, *b)["recall"])
         result = evaluate(model, val, None, trend, window, strength)
         tries.append({**settings, "trend_window": window, "trend_strength": strength, **result, **describe(model, val),
-                      "epochs": model.best_epoch, "fit_seconds": seconds, "gpu_memory_gb": torch.cuda.max_memory_allocated() / 1e9 if on_gpu else 0.0})
+                      "epochs": model.best_epoch, "fit_seconds": seconds, "gpu_memory_gb": (torch.cuda.max_memory_allocated() - already_used) / 1e9 if on_gpu else 0.0})
         models.append(model)
         print(f"trial {trial + 1}: recall {result['recall']:.4f}  auc {result['auc']:.4f}  epochs {model.best_epoch}  {seconds:.0f}s  {settings}", flush=True)
 

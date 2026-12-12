@@ -45,7 +45,7 @@ curl -L -o data/raw_tags/games.csv "https://huggingface.co/datasets/FronkonGames
 
 ## Run it
 
-Written with Python 3.14.
+Written with Python 3.14. On Windows, `pip` installs PyTorch without GPU support; for the GPU version, install `torch` first with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
 
 ```bash
 pip install -r requirements.txt

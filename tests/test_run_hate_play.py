@@ -1,8 +1,12 @@
+from types import SimpleNamespace
+
 import numpy as np
+import pandas as pd
 import pytest
+import scipy.sparse as sp
 
 from playornot.hate_play import within_game_auc
-from playornot.run_hate_play import MEASURES, gap_range
+from playornot.run_hate_play import MEASURES, examples, gap_range
 
 
 def crowd():
@@ -32,3 +36,13 @@ def test_measures_match_the_shared_scoring_code():
     ones = np.ones(len(player))
     assert MEASURES["pr_auc"](player, game, hate, good, ones) == pytest.approx(player_weighted_pr_auc(player, hate, good))
     assert MEASURES["within_game"](player, game, hate, good, ones) == pytest.approx(within_game_auc(game, hate, good))
+
+
+def test_examples_returns_what_it_has_when_there_are_fewer_than_wanted():
+    one = sp.csr_matrix((np.array([0, 1], np.float32), np.array([0, 1]), [0, 2]), shape=(1, 3))
+    setup = SimpleNamespace(
+        players=pd.DataFrame({"split": ["train", "test"]}), games=pd.DataFrame({"title": ["A", "B", "C"], "hour_limit": [2.0, 3.0, 4.0]}),
+        reviews=pd.DataFrame({"player": [1], "game": [2], "hours": [9.0]}), player=np.array([0]), game=np.array([2]), hate=np.array([1]),
+        group=SimpleNamespace(visible_thumbs=one, hidden_disliked=np.array([1])))
+    table = examples(setup, np.array([0.4]))
+    assert table[["warned_about", "some_past_likes", "some_past_dislikes"]].values.tolist() == [["C", "A", "B"]]

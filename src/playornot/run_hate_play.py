@@ -160,7 +160,8 @@ def examples(s, chance, wanted=10):
         rows.append({"warned_about": titles[game], "chance": chance[i], "disliked": bool(s.group.hidden_disliked[i]), "hours": float(hours[(ids[player], game)]),
                      "a_lot_for_this_game": s.games["hour_limit"][game], "hate_play": bool(s.hate[i]), "some_past_likes": names(False), "some_past_dislikes": names(True)})
         if len(rows) == wanted:
-            return pd.DataFrame(rows)
+            break
+    return pd.DataFrame(rows)
 
 
 if __name__ == "__main__":

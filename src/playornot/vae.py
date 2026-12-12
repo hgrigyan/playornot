@@ -84,10 +84,14 @@ class VAENetwork(nn.Module):
 class VAEModel(AutoencoderModel):
     def __init__(self, hidden, latent, hide, lr, like_weight, epochs, beta=1.0, **settings):
         super().__init__(hidden, latent, hide, lr, like_weight, epochs, **settings)
+        if np.isfinite(self.half_life):
+            raise ValueError("the VAE does not weight reviews by recency: leave half_life at infinity")
         self.beta = beta
 
     def fit(self, thumbs, check=None, ages=None, a_lot=None):
         """As the autoencoder, plus `a_lot`: same entries as thumbs, 1 if that game was played a lot."""
+        if a_lot is not None and not (np.array_equal(a_lot.indptr, thumbs.indptr) and np.array_equal(a_lot.indices, thumbs.indices)):
+            raise ValueError("a_lot and thumbs must list the same reviews in the same order")
         self._a_lot = None if a_lot is None else torch.as_tensor(a_lot.data, dtype=torch.float32, device=self.device)
         super().fit(thumbs, check, ages)
         del self._a_lot

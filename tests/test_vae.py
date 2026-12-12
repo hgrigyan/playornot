@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import scipy.sparse as sp
 import torch
 
 from playornot.metrics import player_weighted_auc
@@ -136,3 +137,15 @@ def test_untrained_a_lot_answers_are_exactly_the_game_averages():
     overall = a_lot.data[bad].mean()
     count = np.bincount(thumbs.indices[bad], minlength=20)
     assert np.allclose(hate, (np.bincount(thumbs.indices[bad], a_lot.data[bad], 20) + 20 * overall) / (count + 20), atol=1e-5)
+
+
+def test_a_lot_labels_must_belong_to_the_same_reviews():
+    thumbs = sp.csr_matrix((np.array([0, 1, 0], np.float32), np.array([0, 1, 2]), [0, 2, 3]), shape=(2, 3))
+    other = sp.csr_matrix((np.array([1, 0, 1], np.float32), np.array([0, 2, 1]), [0, 2, 3]), shape=(2, 3))
+    with pytest.raises(ValueError, match="same reviews"):
+        VAEModel(4, 2, 0.2, 0.01, 1.0, 1, device="cpu").fit(thumbs, a_lot=other)
+
+
+def test_the_vae_refuses_recency_weighting_instead_of_ignoring_it():
+    with pytest.raises(ValueError, match="half_life"):
+        VAEModel(4, 2, 0.2, 0.01, 1.0, 1, half_life=365.0)

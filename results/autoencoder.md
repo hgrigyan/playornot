@@ -9,3 +9,5 @@ It was then scored once on test players. Compare with [baselines.md](baselines.m
 | 0.154 | 0.826 | 0.152 | 0.086 | 0.828 | 0.531 | 11 | 59 s | 0.84 GB |
 
 Settings: hidden=300, latent=32, hide=0.488, lr=0.000689, like_weight=0.131, dropout=0.464, weight_decay=4e-05
+
+The GPU memory shown is too high: it includes the models of earlier tries. This is fixed in the code, but the tuning was not run again.

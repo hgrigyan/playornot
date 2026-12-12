@@ -76,6 +76,7 @@ function answer(choice) {
   const game = asking;
   if (choice) {
     answers = [...answers, { game, kind: choice.kind, want: choice.want }];
+    never = never.filter((g) => g !== game);   // typed in after all
     inARow = 0;
     const layers = document.querySelector(".layers");
     layers.classList.remove("through");
