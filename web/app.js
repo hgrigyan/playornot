@@ -64,7 +64,7 @@ function undo() {
 
 // The heart races while the VAE is unsure, and calms down as the cloud shrinks.
 function redraw() {
-  const cloud = reader.cloud(answers, never);
+  const cloud = reader.cloud(answers);
   const spots = dice.map((d) => reader.flatten(reader.version(cloud, d)));
   const [mx, my] = reader.flatten(cloud.centre);
   const radius = Math.sqrt(spots.reduce((s, [x, y]) => s + (x - mx) ** 2 + (y - my) ** 2, 0) / spots.length / 2);
@@ -80,15 +80,17 @@ function answer(choice) {
     answers = [...answers, { game, kind: choice.kind, want: choice.want }];
     never = never.filter((g) => g !== game);   // typed in after all
     inARow = 0;
+    if (choice.kind !== AVOIDED) {   // only show numbers running through the model when they do
+      const layers = document.querySelector(".layers");
+      layers.classList.remove("through");
+      void layers.offsetWidth;   // restart the animation
+      layers.classList.add("through");
+    }
+    redraw();
   } else {
     never = [...never, game];
     inARow++;
   }
-  const layers = document.querySelector(".layers");
-  layers.classList.remove("through");
-  void layers.offsetWidth;   // restart the animation
-  layers.classList.add("through");
-  redraw();
   asking = null;
   typed = false;
   if (choice && !stillNeeded(answers, next).answers) return showResults();
@@ -128,7 +130,7 @@ function joke() {
 const people = (share) => `${Math.min(99, Math.max(1, Math.round(100 * share)))}%`;   // nothing is ever certain
 
 function showResults() {
-  const r = reader.results(answers, never, dice);
+  const r = reader.results(answers, dice);
   main.classList.add("done");
   label.textContent = "Add another game you’ve played";
 
@@ -186,7 +188,7 @@ function warning(r, warned) {
         localStorage.setItem("hate-play", JSON.stringify(score));
       }
       warned.push(w.game);
-      if (right === null) return show(reader.results(answers, never, [], warned).warning);
+      if (right === null) return show(reader.results(answers, [], warned).warning);
       reply.replaceWith(make("p", { className: "note", textContent: `${right ? "Knew it." : "Good for you."} I’ve been right about you ${score[0]} of ${score[1]} times. In tests, my 2,000 boldest warnings were right 17% of the time.` }));
     };
     const reply = make("div", {}, make("p", { className: "note", textContent: "Was I right?" }),

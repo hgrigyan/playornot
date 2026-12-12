@@ -15,7 +15,7 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 - [x] Question experiment: [results/questions.md](results/questions.md)
 - [x] Hate-play: [results/hate_play.md](results/hate_play.md)
 - [x] Live demo: a [mind reader](web/) that runs in the browser
-- [x] Learning from "I haven't played it": [results/learn_no.md](results/learn_no.md)
+- [x] Learning from "I haven't played it" (no real gain, not used): [results/learn_no.md](results/learn_no.md)
 - [ ] Final notebook
 
 ## Play it

@@ -1,7 +1,7 @@
 """Pack the trained VAE into small files that the web page can run in a browser.
 
 Run from the project folder:  python -m playornot.export_web   (with src on PYTHONPATH)
-It needs checkpoints/hate_vae_0.pt (made by `run_hate_play noise`) and no_step_0.pt (made by `run_learn_no tune`), and writes web/model/ and web/tests/expected.json.
+It needs checkpoints/hate_vae_0.pt (made by `run_hate_play noise`) and writes web/model/ and web/tests/expected.json.
 """
 import json
 from pathlib import Path
@@ -13,7 +13,6 @@ from sklearn.isotonic import IsotonicRegression
 
 from playornot.autoencoder import PLAYER_PRIOR
 from playornot.data import build_group, load
-from playornot.learn_no import NoStep
 from playornot.questions import similarity_of_games
 from playornot.uncertainty import show_only
 from playornot.vae import VAEModel, vae_input
@@ -49,20 +48,14 @@ def pickiness(thumbs, most=MOST):
     return table
 
 
-def answers_to_outputs(model, games, answers, step=None, no=()):
-    """The exact answer of the full model. answers: 1 = disliked, 0 = liked, -1 = played, opinion unknown.
-
-    no: games the player has not played, which move the cloud by the learned step.
-    """
+def answers_to_outputs(model, games, answers):
+    """The exact answer of the full model. answers: 1 = disliked, 0 = liked, -1 = played, opinion unknown."""
     rows = torch.zeros(len(games), dtype=torch.long, device=model.device)
     cols, a = torch.as_tensor(games, device=model.device), torch.as_tensor(answers, device=model.device)
     model.net.eval()
     with torch.no_grad():
         x, *counts = vae_input(rows, cols, (a == 1).float(), a == -1, 1, model.net.n_games)
         mu, logvar = model.net.encode(x)
-        if no:
-            no = torch.as_tensor([no], device=model.device)
-            mu = step(mu, no, torch.ones_like(no, dtype=torch.bool), torch.log_softmax(model.net.decode(mu)[0], 1))
         play, dislike, _, if_disliked = model._decode(mu, *counts)
         return mu[0].cpu().numpy(), torch.exp(0.5 * logvar)[0].cpu().numpy(), play[0].cpu().numpy(), (torch.sigmoid(dislike) * torch.sigmoid(if_disliked))[0].cpu().numpy(), torch.sigmoid(dislike)[0].cpu().numpy()
 
@@ -96,10 +89,6 @@ def main(root=Path(".")):
     promised = model.score_hate_pairs(val.visible_thumbs, val.hidden_player, val.hidden_games)
     curve = correct(promised, val.hidden_disliked * val.hidden_a_lot)
 
-    learned = torch.load(root / "checkpoints" / "no_step_0.pt", weights_only=True, map_location=model.device)["no"]
-    step = NoStep(learned["typical"], model.net.latent, "surprise" in learned).to(model.device)
-    step.load_state_dict(learned)
-
     inputs, inputs_scale = shrink_to_bytes(numpy(first.weight).T[:3 * n])
     outputs = np.concatenate([numpy(last.weight)[:2 * n], numpy(last.weight)[3 * n:]])          # play, dislike, a lot if disliked
     outputs, outputs_scale = shrink_to_bytes(outputs)
@@ -111,7 +100,6 @@ def main(root=Path(".")):
         "flat": flat, "flatMiddle": middle @ flat.T, "crowd": crowd, "askable": askable.astype(np.int16), "askableFame": fame[askable],
         "similar": np.round(255 * np.sqrt(similarity_of_games(train.visible)[:, askable])).astype(np.uint8),
         "correctX": curve[0], "correctY": curve[1], "pickiness": pickiness(train.visible_thumbs[:80_000]),
-        "noStep": numpy(step.direction)[askable], "noTypical": numpy(step.typical)[askable], "noSurprise": numpy(step.surprise),
     }
     out = root / "web" / "model"
     out.mkdir(parents=True, exist_ok=True)
@@ -122,20 +110,18 @@ def main(root=Path(".")):
         index[name] = {"type": array.dtype.name, "shape": list(array.shape), "start": len(blob)}
         blob += array.tobytes()
     (out / "model.bin").write_bytes(bytes(blob))
-    numbers = sum(w.numel() for w in model.net.parameters()) + step.direction[askable].numel() + step.surprise.numel()   # a "no" is only learned for askable games
+    numbers = sum(w.numel() for w in model.net.parameters())
     about = {"arrays": index, "baseRate": model.base_rate, "playerPrior": PLAYER_PRIOR, "learnedNumbers": numbers, "hidden": np.flatnonzero(hidden).tolist(), "games": games["title"].tolist()}
     (out / "model.json").write_text(json.dumps(about, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     # Invented players with the full model's answers, so that the page's own arithmetic can be tested against it.
     find = {t: i for i, t in enumerate(games["title"])}
     cases = [[("Factorio", 0)], [("Factorio", 0), ("RimWorld", 0), ("PUBG: BATTLEGROUNDS", 1)], [("DARK SOULS™ III", 0), ("Terraria", -1), ("Dota 2", 1), ("Undertale", 0), ("Rust", 1)]]
-    refused = [[], ["Dota 2", "Stellaris"], [games["title"][g] for g in askable[20:32]]]   # none, a few, and more than the step was trained on
     expected = []
-    for case, no in zip(cases, refused):
-        no = [find[t] for t in no]
+    for case in cases:
         picked, given = [find[t] for t, _ in case], [a for _, a in case]
-        mu, sigma, play, hate, dislike = answers_to_outputs(model, picked, given, step, no)
-        expected.append({"games": picked, "answers": given, "no": no, "centre": ((mu - middle) @ flat.T).tolist(), "logWidth": float(np.log(sigma).mean()), "top20": np.argsort(-play)[:20].tolist(),
+        mu, sigma, play, hate, dislike = answers_to_outputs(model, picked, given)
+        expected.append({"games": picked, "answers": given, "centre": ((mu - middle) @ flat.T).tolist(), "logWidth": float(np.log(sigma).mean()), "top20": np.argsort(-play)[:20].tolist(),
                          "dislike": dislike[:50].tolist(), "hate": hate[:50].tolist()})
     tests = root / "web" / "tests"
     tests.mkdir(exist_ok=True)
