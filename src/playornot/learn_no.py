@@ -5,6 +5,8 @@ scored on the player's games that were not shown. Without a "no" the cloud does 
 
 The data has no refusals, so a "no" here is a game the page asks about that the player never reviewed.
 """
+import copy
+
 import numpy as np
 import torch
 from torch import nn
@@ -12,6 +14,12 @@ from torch import nn
 from playornot.vae import vae_input
 
 MOST_SHOWN, MOST_NO = 10, 8
+NO_PER_KNOWN = 3   # with few known games, many "no"s must not push the cloud around: at most 3 count per known game
+
+
+def most_no(known):
+    """How many "no"s may push at full strength, for players of whom we know this many games. One row per player."""
+    return (known * NO_PER_KNOWN).clamp(max=MOST_NO).float()[:, None]
 
 
 class NoStep(nn.Module):
@@ -23,10 +31,10 @@ class NoStep(nn.Module):
         self.surprise = nn.Parameter(torch.tensor([0.0, 1.0])) if surprise else None
         self.register_buffer("typical", typical)   # log chance of each game for a player we know nothing about
 
-    def forward(self, centre, no, given, log_play=None):
-        """no: one row of games per player. given: which of them count (rows can have fewer "no"s than columns)."""
+    def forward(self, centre, no, given, log_play=None, most=MOST_NO):
+        """no: one row of games per player. given: which of them count. most: how many may push at full strength."""
         weight = given.float()
-        weight = weight * (MOST_NO / weight.sum(1, keepdim=True).clamp(min=MOST_NO))   # more "no"s than in training push no harder
+        weight = weight * (most / weight.sum(1, keepdim=True).clamp(min=1e-6)).clamp(max=1)   # more than `most` push no harder
         if self.surprise is not None:
             more_than_usual = log_play.gather(1, no) - self.typical[no]
             weight = weight * 2 * torch.sigmoid(self.surprise[0] + self.surprise[1] * more_than_usual)
@@ -79,7 +87,7 @@ def shown_as_list(rows, cols, shown, n_rows, most=MOST_SHOWN):
 class Learner:
     def __init__(self, model, askable, similar):
         """model: a trained VAEModel. askable: the games the page asks about. similar: all games x askable games."""
-        self.model, self.net, self.device = model, model.net.eval().requires_grad_(False), model.device
+        self.model, self.net, self.device = model, copy.deepcopy(model.net).eval().requires_grad_(False), model.device
         self.askable = torch.as_tensor(np.asarray(askable), dtype=torch.long, device=self.device)
         self.similar = torch.as_tensor(similar, dtype=torch.float32, device=self.device)
         with torch.no_grad():
@@ -93,9 +101,9 @@ class Learner:
     def play(self, centre):
         return self.net.decode(centre)[0]
 
-    def moved(self, step, centre, no, given):
+    def moved(self, step, centre, no, given, most=MOST_NO):
         log_play = torch.log_softmax(self.play(centre), 1) if step.surprise is not None else None
-        return step(centre, no, given, log_play)
+        return step(centre, no, given, log_play, most)
 
     def loss(self, step, rows, cols, disliked, n_rows, generator, control=False):
         """How badly the games that were not shown are guessed. Shown games and "no"s can't be suggested, so they are left out.
@@ -111,7 +119,7 @@ class Learner:
             how_many = torch.randint(1, MOST_NO + 1, (n_rows,), generator=generator, device=self.device)
             place, given = pick_no(reviewed[:, self.askable], close, how_many, generator)
             no = self.askable[place]
-        score = self.play(self.moved(step, centre, *(shown_as_list(rows, cols, shown, n_rows) if control else (no, given))))
+        score = self.play(self.moved(step, centre, *((*shown_as_list(rows, cols, shown, n_rows), MOST_SHOWN) if control else (no, given))))
         out = torch.zeros_like(score, dtype=torch.bool)
         out[rows[shown], cols[shown]] = True
         at = torch.arange(n_rows, device=self.device)[:, None].expand_as(no)

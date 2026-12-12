@@ -3,7 +3,7 @@ import pytest
 import scipy.sparse as sp
 import torch
 
-from playornot.learn_no import MOST_SHOWN, Learner, NoStep, closeness_to_shown, pick_no, shown_as_list, split_shown
+from playornot.learn_no import MOST_SHOWN, Learner, NoStep, closeness_to_shown, most_no, pick_no, shown_as_list, split_shown
 from test_vae import small_vae
 
 
@@ -62,6 +62,14 @@ def test_more_nos_than_in_training_push_no_harder():
     torch.nn.init.ones_(step.direction)
     push = lambda n: step(centre, torch.zeros(1, n, dtype=torch.long), torch.ones(1, n, dtype=torch.bool))[0, 0].item()
     assert push(2) == 2 and push(8) == 8 and push(25) == pytest.approx(8)
+
+
+def test_with_few_known_games_fewer_nos_push_at_full_strength():
+    assert most_no(torch.tensor([1, 2, 3, 10]))[:, 0].tolist() == [3, 6, 8, 8]
+    step = NoStep(torch.zeros(1), 2, False)
+    torch.nn.init.ones_(step.direction)
+    moved = step(torch.zeros(2, 2), torch.zeros(2, 8, dtype=torch.long), torch.ones(2, 8, dtype=torch.bool), None, most_no(torch.tensor([1, 5])))
+    assert moved[:, 0].tolist() == pytest.approx([3, 8])
 
 
 @pytest.mark.parametrize("surprise", [False, True])

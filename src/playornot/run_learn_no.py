@@ -16,7 +16,7 @@ import torch
 
 from playornot.data import build_group, load
 from playornot.export_web import askable_games
-from playornot.learn_no import Learner, NoStep, closeness_to_shown
+from playornot.learn_no import Learner, NoStep, closeness_to_shown, most_no
 from playornot.metrics import player_weighted_auc, player_weighted_pr_auc
 from playornot.questions import similarity_of_games
 
@@ -38,10 +38,12 @@ class Exam:
         put = lambda x, kind: torch.as_tensor(np.asarray(x), dtype=kind, device=device)
         self.rows, self.cols, self.disliked = put(np.repeat(np.arange(n), KNOWN), torch.long), put(visible.indices[pick], torch.long), put(visible.data[pick], torch.float32)
         self.hidden = group.hidden[:n].tocsr()
+        self.most = most_no(torch.bincount(self.rows, minlength=n))
         mine = group.hidden_player < n
         self.pairs = [x[mine] for x in (group.hidden_player, group.hidden_games, group.hidden_disliked, group.hidden_a_lot)]
         askable_at = put(askable, torch.long)
-        reviewed = put((visible[:n] + group.visible[:n] + self.hidden).tocsc()[:, askable].toarray() > 0, torch.bool)
+        # Only what they had reviewed by then. Leaving out the hidden games too would give part of the answer away.
+        reviewed = put(group.visible[:n].tocsc()[:, askable].toarray() > 0, torch.bool)
         closeness = closeness_to_shown(self.rows, self.cols, n, put(similar, torch.float32))
         luck = put(rng.random(closeness.shape), torch.float32)
         self.no = {name: askable_at[(closeness if close else luck).masked_fill(reviewed, -torch.inf).topk(count, 1).indices] for name, (count, close) in SITUATIONS.items()}
@@ -65,7 +67,7 @@ class Exam:
     @torch.no_grad()
     def step(self, learner, step, no, batch=4000):
         centre = self.centre(learner)
-        return torch.cat([learner.moved(step, centre[i:i + batch], no[i:i + batch], torch.ones_like(no[i:i + batch], dtype=torch.bool)) for i in range(0, self.n, batch)])
+        return torch.cat([learner.moved(step, centre[i:i + batch], no[i:i + batch], torch.ones_like(no[i:i + batch], dtype=torch.bool), self.most[i:i + batch]) for i in range(0, self.n, batch)])
 
     @torch.no_grad()
     def opinions(self, learner, centre, batch=4000):
