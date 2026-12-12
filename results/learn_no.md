@@ -10,7 +10,7 @@ The rule was written before training (`docs/design.md`) and settings were chosen
 
 | "No"s | Recall@20 without | With | Lead, average of 3 VAEs | Lowest end of the three 95% ranges |
 |---|---|---|---|---|
-| **3, close to the known games** | 0.0781 | 0.0788 | **+0.0007** | -0.0001 |
+| **3, close to the known games** | 0.0782 | 0.0788 | **+0.0007** | -0.0001 |
 | 1, close | 0.0816 | 0.0823 | +0.0007 | -0.0001 |
 | 8, close | 0.0727 | 0.0730 | +0.0003 | **-0.0011** |
 | 3, random | 0.0845 | 0.0848 | +0.0002 | -0.0005 |
