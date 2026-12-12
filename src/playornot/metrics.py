@@ -4,7 +4,12 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 
 def evaluate_ranking(score_chunk, visible, hidden, k=20, chunk=4096):
-    """Average Recall@k and NDCG@k over the players who have hidden games.
+    """Average Recall@k and NDCG@k over the players who have hidden games. See ranking_per_player."""
+    return {name: float(values.mean()) for name, values in ranking_per_player(score_chunk, visible, hidden, k, chunk).items()}
+
+
+def ranking_per_player(score_chunk, visible, hidden, k=20, chunk=4096):
+    """Recall@k and NDCG@k for each player who has hidden games.
 
     score_chunk(visible_rows, first_row) returns one score per game for those players.
     Games a player has already reviewed are never recommended.
@@ -24,7 +29,7 @@ def evaluate_ranking(score_chunk, visible, hidden, k=20, chunk=4096):
         keep = slots > 0
         recalls.append(hits.sum(1)[keep] / slots[keep])
         ndcgs.append((hits @ discount)[keep] / np.cumsum(discount)[slots[keep] - 1])
-    return {"recall": float(np.concatenate(recalls).mean()), "ndcg": float(np.concatenate(ndcgs).mean())}
+    return {"recall": np.concatenate(recalls), "ndcg": np.concatenate(ndcgs)}
 
 
 def player_weighted_auc(player, disliked, score):

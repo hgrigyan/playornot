@@ -39,11 +39,16 @@ def _matrix(rows, games, values, n_rows, n_games):
     return sp.csr_matrix((values[order].astype(np.float32), games[order], indptr), shape=(n_rows, n_games))
 
 
-def build_group(reviews, players, split, n_games):
+def build_group(reviews, players, split, n_games, hidden_share=HIDDEN_SHARE, min_reviews=0):
+    """The matrices for one group. Outside training, each player's latest `hidden_share` of reviews is hidden."""
     ids = players.index[players["split"] == split].to_numpy()
     part = reviews[reviews["player"].isin(ids)]
+    if min_reviews:
+        counts = part["player"].value_counts()
+        ids = np.sort(counts.index[counts >= min_reviews].to_numpy())
+        part = part[part["player"].isin(ids)]
     rows = np.searchsorted(ids, part["player"].to_numpy())
-    hidden = np.zeros(len(part), bool) if split == "train" else hide_reviews(part, HIDDEN_SHARE, "latest").to_numpy()
+    hidden = np.zeros(len(part), bool) if split == "train" else hide_reviews(part, hidden_share, "latest").to_numpy()
     games, disliked = part["game"].to_numpy(), (~part["liked"]).to_numpy().astype(np.int8)
     a_lot = part["a_lot"].to_numpy().astype(np.int8)
     days = day_number(part["date"])
