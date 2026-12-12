@@ -1,7 +1,7 @@
 import { CloudView } from "./cloud.js";
-import { DISLIKED, LIKED, UNKNOWN, MindReader, sameDice } from "./model.js";
+import { AVOIDED, DISLIKED, LIKED, UNKNOWN, MindReader, sameDice, stillNeeded } from "./model.js";
 
-const ENOUGH = 8, EARLY = 3, LOST = 5;    // real answers until the results, until "show me now", and "never"s until the joke
+const ENOUGH = 8, LOST = 5;    // real answers until the results, and "never"s until the joke
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), input = $("title"), matches = $("matches"), main = document.querySelector("main"), label = document.querySelector("label");
 const dice = sameDice(100, 7);
@@ -13,6 +13,7 @@ const ANSWERS = [
   { text: "Didn’t like it", kind: DISLIKED },
   { text: "Played it, no opinion", kind: UNKNOWN },
   { text: "Haven’t, but I want to", kind: UNKNOWN, want: true },
+  { text: "Haven’t, and I don’t want to", kind: AVOIDED },
 ];
 const JOKES = [
   ["Five games, five times never.", "Are you sure you’re in the right place? The knitting page is two doors down."],
@@ -72,16 +73,19 @@ function redraw() {
 }
 
 function answer(choice) {
+  if (stage.inert) return;   // the next question is still fading in
   saveForUndo();
   const game = asking;
   if (choice) {
     answers = [...answers, { game, kind: choice.kind, want: choice.want }];
     never = never.filter((g) => g !== game);   // typed in after all
     inARow = 0;
-    const layers = document.querySelector(".layers");
-    layers.classList.remove("through");
-    void layers.offsetWidth;   // restart the animation
-    layers.classList.add("through");
+    if (choice.kind !== AVOIDED) {   // only show numbers running through the model when they do
+      const layers = document.querySelector(".layers");
+      layers.classList.remove("through");
+      void layers.offsetWidth;   // restart the animation
+      layers.classList.add("through");
+    }
     redraw();
   } else {
     never = [...never, game];
@@ -89,7 +93,7 @@ function answer(choice) {
   }
   asking = null;
   typed = false;
-  if (choice && answers.length >= next) return showResults();
+  if (choice && !stillNeeded(answers, next).answers) return showResults();
   if (inARow > 0 && inARow % LOST === 0) return joke();
   ask();
 }
@@ -106,10 +110,12 @@ function ask() {
 }
 
 function controls() {
-  const left = next - answers.length;
+  const { answers: left, played } = stillNeeded(answers, next);
+  const many = left === 1 ? "One" : left, s = left === 1 ? "" : "s";
+  const todo = played === left ? `I need ${many.toString().toLowerCase()} more game${s} you’ve played` : `${many} more answer${s} to go`;
   const row = make("div", { className: "after" });
-  if (answers.length) row.append(make("span", { textContent: left === 1 ? "One more answer to go" : `${left} more answers to go`, style: "align-self:center" }));
-  if (answers.length >= EARLY) row.append(button("Show me now", showResults));
+  if (answers.length) row.append(make("span", { textContent: todo, style: "align-self:center" }));
+  if (!played) row.append(button("Show me now", showResults));
   if (history.length) row.append(button("Undo", undo));
   return row;
 }
@@ -133,6 +139,7 @@ function showResults() {
     make("span", {}, make("b", { textContent: name(p.game) }), make("small", { textContent: `${people(p.enjoy)} chance you’d like it` })))));
   const side = make("div", { className: "side" });
   if (r.wants.length) side.append(wantList(r.wants));
+  if (r.avoided.length) side.append(avoidList(r.avoided));
   side.append(warning(r, []), make("section", {}, make("h2", { textContent: "How hard are you to please?" }), make("p", { textContent: picky(r.pickier) })));
 
   const shown = show(
@@ -147,7 +154,7 @@ function showResults() {
 }
 
 function picky(share) {
-  if (!answers.some((a) => a.kind !== UNKNOWN)) return "No idea. You haven’t liked or disliked anything yet.";
+  if (!answers.some((a) => a.kind === LIKED || a.kind === DISLIKED)) return "No idea. You haven’t liked or disliked anything yet.";
   if (share >= 0.45 && share <= 0.55) return "Exactly as hard as everyone else.";
   return share > 0.5 ? `You dislike more games than ${people(share)} of players.` : `You’re easier to please than ${people(1 - share)} of players.`;
 }
@@ -158,6 +165,15 @@ function wantList(wants) {
     return make("li", {}, make("b", { textContent: name(game) }), `: ${people(enjoy)} chance you’d like it, ${advice}`);
   });
   return make("section", { className: "wants" }, make("h2", { textContent: "The games you want to play" }), make("ol", {}, ...lines));
+}
+
+// These numbers come from people who chose to play the game, so don't call them the visitor's own chance.
+function avoidList(avoided) {
+  const lines = avoided.slice(0, 3).map(({ game, enjoy }) => {
+    const verdict = enjoy < 0.65 ? "You’re probably right." : enjoy < 0.85 ? "Hard to say." : "Sure about that?";
+    return make("li", {}, make("b", { textContent: name(game) }), `: about ${people(enjoy)} of players like you who tried it liked it. ${verdict}`);
+  });
+  return make("section", { className: "wants" }, make("h2", { textContent: "The games you don’t want to play" }), make("ol", {}, ...lines));
 }
 
 // Hate-play: its own little game, with the score kept in this browser.

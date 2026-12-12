@@ -1,6 +1,17 @@
 // The trained VAE, running in plain JavaScript. Made by src/playornot/export_web.py, checked in web/tests/.
 
 export const LIKED = "liked", DISLIKED = "disliked", UNKNOWN = "unknown";
+export const AVOIDED = "avoided";   // "haven't, and I don't want to": the VAE never sees these, see docs/design.md
+const PLAYED = 3;                   // games really played before there is anything to say about you
+
+const heard = (answers) => answers.filter((a) => a.kind !== AVOIDED);
+const thumbs = (answers) => answers.filter((a) => a.kind === LIKED || a.kind === DISLIKED);
+
+// How many more answers until the results, and how many of those must be games really played.
+export function stillNeeded(answers, enough) {
+  const played = Math.max(0, PLAYED - heard(answers).filter((a) => !a.want).length);
+  return { answers: Math.max(enough - answers.length, played, 0), played };
+}
 
 const VIEWS = { int8: Int8Array, uint8: Uint8Array, int16: Int16Array, float32: Float32Array };
 const chance = (x) => 1 / (1 + Math.exp(-x));
@@ -44,7 +55,8 @@ export class MindReader {
   }
 
   // Where the player probably is (centre) and how unsure the VAE is about it (width).
-  cloud(answers) {
+  cloud(all) {
+    const answers = heard(all);
     const n = answers.length, sum = new Float32Array(this.hidden);
     for (const { game, kind } of answers) {
       const slot = game + this.games.length * (kind === LIKED ? 0 : kind === DISLIKED ? 1 : 2);
@@ -85,8 +97,8 @@ export class MindReader {
   }
 
   guess(spot, answers) {
-    const thumbs = answers.filter((a) => a.kind !== UNKNOWN), base = this.about.baseRate, prior = this.about.playerPrior;
-    const critical = (thumbs.filter((a) => a.kind === DISLIKED).length + prior * base) / (thumbs.length + prior);
+    const rated = thumbs(answers), base = this.about.baseRate, prior = this.about.playerPrior;
+    const critical = (rated.filter((a) => a.kind === DISLIKED).length + prior * base) / (rated.length + prior);
     const player = logOdds(critical) - logOdds(base), h = this.inside(spot), n = this.games.length;
     const play = new Float32Array(n), dislike = new Float32Array(n), hate = new Float32Array(n);
     for (let g = 0; g < n; g++) {
@@ -130,6 +142,7 @@ export class MindReader {
   }
 
   // Hayk's rule: close to the last game after a like, a jump away from disliked games after a dislike.
+  // After "I don't want to", a small step: back to the liked games, but not right beside the rejected one.
   // Every third "never played it" in a row, fall back to the most famous game left.
   nextQuestion(answers, never, neverInARow) {
     const taken = new Set([...answers.map((a) => a.game), ...never]), last = answers.at(-1);
@@ -137,13 +150,14 @@ export class MindReader {
     for (const g of this.askable) if (told.has(this.series[g])) taken.add(g);
     if (!last || neverInARow % 3 === 2) return this.mostFamous(taken);
     for (const g of this.askable.subarray(this.reach(answers, never, taken))) taken.add(g);
-    if (last.kind !== DISLIKED) return this.closest(last.game, taken);
-    const liked = answers.filter((a) => a.kind !== DISLIKED), disliked = answers.filter((a) => a.kind === DISLIKED);
+    if (last.kind !== DISLIKED && last.kind !== AVOIDED) return this.closest(last.game, taken);
+    const liked = heard(answers).filter((a) => a.kind !== DISLIKED), stay = last.kind === AVOIDED ? 0.7 : 0.3;
+    const away = last.kind === AVOIDED ? [last] : answers.filter((a) => a.kind === DISLIKED);
     const left = [...this.askable.keys()].filter((b) => !taken.has(this.askable[b]));
     const rank = (value) => new Map([...left].sort((a, b) => value(a) - value(b)).map((b, i) => [b, (i + 1) / left.length]));
     const fit = rank(liked.length ? (b) => liked.reduce((s, a) => s + this.closeness(a.game, b), 0) : (b) => this.askableFame[b]);
-    const near = rank((b) => Math.max(...disliked.map((a) => this.closeness(a.game, b))));
-    return this.best(taken, (b) => 0.3 * fit.get(b) - 0.7 * near.get(b));
+    const near = rank((b) => Math.max(...away.map((a) => this.closeness(a.game, b))));
+    return this.best(taken, (b) => stay * fit.get(b) - (1 - stay) * near.get(b));
   }
 
   // The hate-play chance, corrected for promising too much on its strongest warnings.
@@ -164,7 +178,8 @@ export class MindReader {
     const enjoyed = wanted.filter((g) => dislike[g] < 0.25);
     const suggestions = [...enjoyed, ...wanted.filter((g) => dislike[g] >= 0.25).sort((a, b) => dislike[a] - dislike[b])].slice(0, 5);
 
-    const wants = answers.filter((a) => a.want).map(({ game }) => ({ game, enjoy: 1 - dislike[game] })).sort((a, b) => b.enjoy - a.enjoy);
+    const listed = (some) => some.map(({ game }) => ({ game, enjoy: 1 - dislike[game] })).sort((a, b) => b.enjoy - a.enjoy);
+    const wants = listed(answers.filter((a) => a.want)), avoided = listed(answers.filter((a) => a.kind === AVOIDED));
 
     // Only warn about games this player might really try, and that are clearly riskier for them than for most.
     let warning = null;
@@ -173,15 +188,15 @@ export class MindReader {
       if (times >= 1.5 && (!warning || risk > warning.risk)) warning = { game, risk, times };
     }
 
-    const thumbs = answers.filter((a) => a.kind !== UNKNOWN), most = Math.sqrt(this.pickiness.length) - 1, n = Math.min(thumbs.length, most);
-    const down = Math.round((thumbs.filter((a) => a.kind === DISLIKED).length * n) / (thumbs.length || 1));
-    return { play: suggestions.map((game) => ({ game, votes: votes[game], enjoy: 1 - dislike[game] })), wants, warning, pickier: n ? this.pickiness[n * (most + 1) + down] : 0.5 };
+    const rated = thumbs(answers), most = Math.sqrt(this.pickiness.length) - 1, n = Math.min(rated.length, most);
+    const down = Math.round((rated.filter((a) => a.kind === DISLIKED).length * n) / (rated.length || 1));
+    return { play: suggestions.map((game) => ({ game, votes: votes[game], enjoy: 1 - dislike[game] })), wants, avoided, warning, pickier: n ? this.pickiness[n * (most + 1) + down] : 0.5 };
   }
 }
 
 // "Batman: Arkham City" and "Batman: Arkham Knight" are one series, and so are "DARK SOULS II" and "DARK SOULS III".
 export function seriesOf(title) {
-  const words = title.toLowerCase().replace(/[™®©’'’]/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !["the", "a", "of", "tom", "clancys", "sid", "meiers"].includes(w));
+  const words = title.toLowerCase().replace(/[™®©’'’]/g, "").replace(/^(rise|shadow) of the (?=tomb raider)/, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !["the", "a", "of", "tom", "clancys", "sid", "meiers"].includes(w));
   const first = words[0] ?? title;
   return first.length >= 5 || words.length < 2 ? first : `${first} ${words[1]}`;
 }

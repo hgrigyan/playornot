@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { LIKED, DISLIKED, UNKNOWN, MindReader, sameDice, seriesOf } from "../model.js";
+import { AVOIDED, LIKED, DISLIKED, UNKNOWN, MindReader, sameDice, seriesOf, stillNeeded } from "../model.js";
 
 const file = (name) => readFileSync(new URL(name, import.meta.url));
 const bytes = file("../model/model.bin");
@@ -71,6 +71,7 @@ test("one series is asked about once", () => {
   assert.equal(seriesOf("Batman™: Arkham Knight"), seriesOf("Batman: Arkham Asylum Game of the Year Edition"));
   assert.equal(seriesOf("DARK SOULS™ III"), seriesOf("DARK SOULS™: REMASTERED"));
   assert.notEqual(seriesOf("DARK SOULS™ III"), seriesOf("Dark and Darker"));
+  for (const t of ["Rise of the Tomb Raider™", "Shadow of the Tomb Raider: Definitive Edition"]) assert.equal(seriesOf(t), seriesOf("Tomb Raider"));
   let answers = [{ game: id("DARK SOULS™ III"), kind: LIKED }];
   for (let i = 0; i < 12; i++) answers = [...answers, { game: reader.nextQuestion(answers, [], 0), kind: LIKED }];
   const series = answers.map((a) => seriesOf(reader.games[a.game]));
@@ -93,4 +94,44 @@ test("disliking everything makes you pickier than liking everything", () => {
   const games = ["Factorio", "RimWorld", "Dota 2", "Portal 2"].map(id);
   const all = (kind) => reader.results(games.map((game) => ({ game, kind })), sameDice(20, 1)).pickier;
   assert.ok(all(DISLIKED) > 0.95 && all(LIKED) < 0.5);
+});
+
+const likes = ["Cyberpunk 2077", "The Witcher® 3: Wild Hunt", "Hollow Knight"].map((t) => ({ game: id(t), kind: LIKED }));
+const dota = { game: id("Dota 2"), kind: AVOIDED };
+
+test("'I don't want to' teaches the VAE nothing: same cloud, same guesses, same pickiness", () => {
+  const before = reader.cloud(likes), after = reader.cloud([...likes, dota]);
+  assert.deepEqual(after.centre, before.centre);
+  assert.deepEqual(after.width, before.width);
+  assert.deepEqual(reader.guess(after.centre, [...likes, dota]), reader.guess(before.centre, likes));
+  const dice = sameDice(20, 1);
+  assert.equal(reader.results([...likes, dota], dice).pickier, reader.results(likes, dice).pickier);
+});
+
+test("a game you don't want is never suggested, and the results say what players like you thought of it", () => {
+  const dice = sameDice(50, 1), top = reader.results(likes, dice).play[0].game;
+  const r = reader.results([...likes, { game: top, kind: AVOIDED }], dice);
+  assert.ok(r.play.every((p) => p.game !== top) && r.warning?.game !== top && r.wants.length === 0);
+  assert.deepEqual(r.avoided.map((a) => a.game), [top]);
+  assert.ok(r.avoided[0].enjoy > 0 && r.avoided[0].enjoy < 1);
+});
+
+test("after 'I don't want to', the next question goes back to the liked games, not next to the rejected one", () => {
+  const near = (a, b) => reader.closeness(a, reader.askable.indexOf(b));
+  for (const title of ["Dota 2", "Counter-Strike: Global Offensive"]) {
+    const no = { game: id(title), kind: AVOIDED }, next = reader.nextQuestion([...likes, no], [], 0);
+    const beside = reader.closest(no.game, new Set([...likes.map((a) => a.game), no.game]));
+    assert.notEqual(next, beside);
+    const fit = (g) => likes.reduce((s, a) => s + near(a.game, g), 0);
+    const typical = [...reader.askable.subarray(0, 100)].map(fit).sort((a, b) => a - b)[50];
+    assert.ok(fit(next) > typical, `${reader.games[next]} is far from the liked games`);
+  }
+  assert.ok(reader.nextQuestion([dota], [], 0) >= 0);   // even as the very first answer
+});
+
+test("the round ends after enough answers, but only with 3 games really played", () => {
+  const want = { game: id("Satisfactory"), kind: UNKNOWN, want: true }, many = (a, n) => Array(n).fill(a);
+  assert.deepEqual(stillNeeded(many(dota, 8), 8), { answers: 3, played: 3 });
+  assert.deepEqual(stillNeeded([...likes, ...many(dota, 5)], 8), { answers: 0, played: 0 });
+  assert.deepEqual(stillNeeded([likes[0], want, dota], 8), { answers: 5, played: 2 });
 });
