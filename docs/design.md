@@ -167,9 +167,17 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
 
 *Result* (`results/hate_play.md`): the VAE beat the averages on both measures, PR-AUC 0.122 vs 0.112 and "is it personal?" 0.707 vs 0.662. Its strongest warnings promise about twice too much.
 
-**5. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
+**5. Finale: the mind reader.** A web page (`web/`) that runs the VAE in the visitor's browser, with no server.
 
-**6. Finale.** A taste map, a blend between two players, and a live question session.
+- *Start:* the visitor types one game they have played. Then it asks about the 300 best-known games, one at a time.
+- *Five answers:* liked it, didn't like it, played it with no opinion, haven't but want to, never played it. "Want to" is treated like "played, opinion unknown", which is an assumption: the data has no wishlists. "Never" teaches the VAE nothing.
+- *Which question next:* Hayk's nearest-then-jump rule. In a simulated chat where "never played" is a possible answer, it did as well as any other strategy, and random questions did worst.
+- *The cloud:* 100 dots, each a possible version of the visitor drawn from their real cloud, flattened to the two directions in which players differ most (14% of all differences). Blob and contour lines both come from the density of the dots. Its heartbeat is fast while the VAE is unsure and calms down as the cloud shrinks.
+- *The page is the architecture,* top to bottom: 15,001 → 300 → 128 → 300 → 20,000, and 10,636,356 learned numbers.
+- *Results after 8 real answers* (or on request from 3): five games to play and like, with how many of the 100 versions agree; the want-to list, sorted; one hate-play warning with "was I right?"; and how hard the visitor is to please.
+- *Honest numbers:* the hate-play chance is corrected on validation players first, because the strongest warnings promise about twice too much.
+
+**Dropped:** the genre test. It would not improve anything, and its result was predictable.
 
 ## If the VAE loses
 
@@ -187,7 +195,7 @@ The command that reran each tuning is named next to its table.
 
 ## Schedule
 
-Due 11 December 2026, with 2–3 hours a day. Nothing is cut: VAE, uncertainty check, question experiment, hate-play, genre test, taste map and live demo, then the final notebook.
+The course deadline has passed, and the project continues without one. Left to do: the live demo, then the final notebook.
 
 ## Known limits
 

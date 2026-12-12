@@ -1,0 +1,99 @@
+@font-face { font-family: Handjet; src: url(fonts/handjet.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+
+:root {
+  --page: #b79ad6;
+  --ink: #22102e;
+  --soft: #452b58;
+  --line: #8465a5;
+  --cloud: #3c1750;
+  --dot: #e9dbf8;
+  --title: Handjet, "Courier New", monospace;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--page); color: var(--ink); font: 17px/1.5 "Atkinson Hyperlegible", Verdana, sans-serif; }
+i { font-style: normal; }
+[hidden] { display: none !important; }
+
+main {
+  display: grid;
+  grid-template: "head head head" auto "layers say ." auto "layers cloud ." auto "layers stage count" auto "foot foot foot" auto / 8.5rem minmax(0, 1fr) 8.5rem;
+  max-width: 76rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 1.6rem 2rem 1.5rem;
+  column-gap: 1.5rem;
+}
+
+header { grid-area: head; text-align: center; }
+h1 { font: 600 clamp(3.6rem, 9vw, 5rem)/0.9 var(--title); }
+header p { color: var(--soft); margin-top: 0.4rem; }
+
+.layers { grid-area: layers; display: flex; flex-direction: column; justify-content: space-between; margin: 1rem 0; padding-left: 0.8rem; border-left: 2px solid var(--line); position: relative; font-size: 0.85rem; line-height: 1.25; color: var(--soft); }
+.layers b, .count b { display: block; font-size: 1.1rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.layers i, .count i { display: block; }
+.layers::after { content: ""; position: absolute; left: -6px; top: 0; width: 10px; height: 10px; background: var(--ink); opacity: 0; }
+.layers.through::after { animation: through 900ms ease-in-out; }
+@keyframes through { 0% { top: 0; opacity: 1; } 90% { opacity: 1; } 100% { top: calc(100% - 10px); opacity: 0; } }
+.count { grid-area: count; align-self: end; text-align: right; font-size: 0.85rem; line-height: 1.25; color: var(--soft); margin-bottom: 1rem; }
+
+form { grid-area: say; text-align: center; margin-top: 1.4rem; }
+label { font-weight: 700; display: block; margin-bottom: 0.35rem; }
+.field { position: relative; width: min(26rem, 100%); margin: 0 auto; }
+input { width: 100%; font: inherit; font-size: 1.15rem; color: var(--ink); background: none; border: 0; border-bottom: 3px solid var(--ink); border-radius: 0; padding: 0.4rem 0.1rem; text-align: center; }
+input::placeholder { color: var(--soft); opacity: 1; }
+input:focus { outline: none; border-color: var(--cloud); box-shadow: 0 3px 0 var(--cloud); }
+#matches { position: absolute; z-index: 2; left: 0; right: 0; top: 100%; list-style: none; padding: 0; text-align: left; background: var(--cloud); color: var(--dot); max-height: 19rem; overflow: auto; }
+#matches li { padding: 0.55rem 0.9rem; cursor: pointer; }
+#matches li[aria-selected="true"], #matches li:hover { background: var(--dot); color: var(--ink); }
+#matches li.none { cursor: default; background: none; color: inherit; }
+
+canvas { grid-area: cloud; width: 100%; height: clamp(17rem, 50vh, 32rem); display: block; }
+.done canvas { height: clamp(12rem, 30vh, 18rem); }
+
+#stage { grid-area: stage; text-align: center; min-height: 11rem; }
+#stage:empty { min-height: 4rem; }
+h2 { font-size: clamp(1.35rem, 3.2vw, 1.75rem); line-height: 1.25; text-wrap: balance; }
+.answers, .after { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.6rem; margin-top: 0.9rem; }
+button { font: inherit; font-size: 1.05rem; color: inherit; background: none; border: 0; border-bottom: 3px solid var(--line); border-radius: 0; padding: 0.55rem 0.1rem 0.35rem; cursor: pointer; min-height: 44px; }
+button:hover { border-color: var(--ink); }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.after { margin-top: 1.1rem; font-size: 0.95rem; color: var(--soft); }
+.after button { font-size: 0.95rem; border-bottom-width: 1px; }
+
+.results { text-align: left; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.8rem 3rem; margin-top: 0.5rem; }
+.results h2 { font-size: 1.15rem; margin-bottom: 0.6rem; }
+.results ol { list-style: none; padding: 0; }
+.play li { display: grid; grid-template-columns: 4.4rem 1fr; align-items: baseline; border-top: 1px solid var(--line); padding: 0.45rem 0; }
+.play .votes { font: 600 2.7rem/0.95 var(--title); font-variant-numeric: tabular-nums; }
+.play b { font-size: 1.15rem; line-height: 1.25; }
+.play small, .note { display: block; font-size: 0.88rem; color: var(--soft); }
+.note { margin-top: 0.5rem; }
+.warning strong { font-size: 1.45rem; line-height: 1.2; display: block; }
+.warning .answers { justify-content: flex-start; margin-top: 0.4rem; gap: 0.2rem 1.2rem; }
+.side { display: grid; gap: 1.6rem; align-content: start; }
+.wants li { padding: 0.15rem 0; }
+.results + .after { justify-content: center; margin-top: 1.6rem; }
+
+footer { grid-area: foot; margin-top: 2rem; padding-top: 0.9rem; border-top: 1px solid var(--line); font-size: 0.88rem; color: var(--soft); display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 3rem; }
+footer a { color: var(--ink); }
+
+@media (max-width: 860px) {
+  main { grid-template: "head" auto "layers" auto "say" auto "cloud" auto "stage" auto "count" auto "foot" auto / minmax(0, 1fr); padding: 1.2rem 1.1rem; }
+  .layers { flex-direction: row; justify-content: center; gap: 0.5rem; border: 0; padding: 0; margin: 0.7rem 0 0; }
+  .layers i, .layers::after { display: none; }
+  .layers span + span b::before { content: "→"; margin-right: 0.5rem; }
+  .layers b { font-size: 0.95rem; font-weight: 400; color: var(--soft); }
+  form { margin-top: 1rem; }
+  canvas { height: 17rem; width: 100vw; margin: 0 -1.1rem; }
+  .done canvas { height: 11rem; }
+  .answers { gap: 0.1rem 1.3rem; }
+  .count { text-align: center; margin: 1rem 0 0; }
+  .results { grid-template-columns: minmax(0, 1fr); }
+  footer { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .layers.through::after { animation: none; } }
