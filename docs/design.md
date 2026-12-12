@@ -117,13 +117,16 @@ This is a project about an idea, not a study of recommenders, so the baselines a
 
 **3. Question strategies.** For test players with at least 20 reviews, hide the latest 30% for scoring and ask up to 10 questions about the older ones.
 
-| Strategy | Rule |
+| Strategy | Asks about |
 |---|---|
-| Random | Any game |
+| Random | Any game (5 different random orders, averaged) |
 | Popular | The most reviewed game not asked yet |
 | Popular and divisive | Well known *and* splits opinions |
-| Nearest, then jump | See below |
-| Disagreement | The game on which samples from the cloud disagree most |
+| Nearest, then jump | See below. "Close" means that many of the same players reviewed both games, so this rule needs no neural network to choose |
+| VAE's choice | The question expected to shrink the player's cloud the most: imagine a liked and a disliked answer, and weigh them by how likely each is |
+
+- We only ask about games the player really reviewed, so every question has a true answer. Asking about any well-known game, where "no review" counts as "never played", is a possible side test. It would be too pessimistic: the 10 most popular games get 0.8 yeses on average.
+- EASE is shown as a reference, answering after random and popular questions.
 
 *Nearest, then jump:* start with the most popular game. After a like, ask about the closest game not asked yet. After a dislike, jump: take the games the model still expects the player to like, and pick the one with the highest
 
@@ -139,6 +142,13 @@ This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/pu
 - Their evidence is limited: a pilot with five students, and text instead of games. We treat it as an idea to test, not as proof.
 
 **The winner is decided now: the strategy whose model best guesses which hidden games the player reviewed (Recall@20) after 5 questions.** The full curve from 0 to 10 questions is shown too.
+
+**When a lead counts as a win.** All strategies are judged on the same players and the same hidden games. Luck was measured first, on validation players (`results/questions_noise.json`): other random questions move the score by up to 0.001, other players by 0.0016, and another trained VAE by 0.002. A strategy wins against another only if
+
+1. its average lead is more than **0.002**, and
+2. with each of 3 separately trained VAEs, the 95% range of the lead is above zero.
+
+Otherwise it is a tie. This rule was committed before any strategy was compared.
 
 - *Why play and not thumbs:* the experiment asks how fast a model learns someone's *taste*, and taste decides what people play. The baselines showed that taste barely helps with thumbs (matrix factorization 0.812 vs plain averages 0.824 ROC-AUC), so every strategy might score the same there.
 - Thumbs (ROC-AUC and PR-AUC) are always reported as a second score, next to the baselines.

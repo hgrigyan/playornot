@@ -1,0 +1,8 @@
+{
+ "recall_after_5_random_questions": 0.09463681217693948,
+ "largest_gap_same_strategy_other_random_questions": 0.0010635730950251526,
+ "largest_gap_same_questions_other_trained_vae": 0.0020117850346941107,
+ "half_width_of_95_range_same_players": 0.0016028147640451984,
+ "half_width_of_95_range_different_players": 0.0023065021779432983,
+ "players": 18287
+}
