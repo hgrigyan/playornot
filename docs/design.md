@@ -150,6 +150,8 @@ This is adapted from [maximal marginal relevance](https://www.cs.cmu.edu/~jgc/pu
 
 Otherwise it is a tie. This rule was committed before any strategy was compared.
 
+*Result* (`results/questions.md`): random questions won against every other strategy. The VAE's choice made the smallest clouds, but was surer without being more right, because unusual questions give a distorted picture of the player.
+
 - *Why play and not thumbs:* the experiment asks how fast a model learns someone's *taste*, and taste decides what people play. The baselines showed that taste barely helps with thumbs (matrix factorization 0.812 vs plain averages 0.824 ROC-AUC), so every strategy might score the same there.
 - Thumbs (ROC-AUC and PR-AUC) are always reported as a second score, next to the baselines.
 - If a strategy or the VAE turns out clearly better at thumbs, we report it as a separate finding. The main score does not change after we see results.

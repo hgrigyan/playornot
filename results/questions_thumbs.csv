@@ -1,0 +1,6 @@
+strategy,thumbs_auc_after_5
+Random,0.7835383438001532
+Popular,0.7814576071971437
+Popular and divisive,0.7849434954463034
+"Nearest, then jump",0.7791504124387193
+VAE's choice,0.779292785839766

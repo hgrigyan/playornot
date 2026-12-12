@@ -3,6 +3,7 @@
   python -m playornot.run_questions noise   how much scores move by luck alone (validation players)
   python -m playornot.run_questions tune    choose the jump setting of the nearest-then-jump rule (validation players)
   python -m playornot.run_questions test    the experiment itself, once, on test players
+  python -m playornot.run_questions why     afterwards: what each strategy asked about (validation players)
 
 (from the project folder, with src on PYTHONPATH)
 """
@@ -119,13 +120,38 @@ def tune():
     pd.DataFrame(rows).to_csv(OUT / "questions_tuning.csv", index=False)
 
 
-def test():
-    margin = json.loads((OUT / "questions_rule.json").read_text())["margin"]
+def tuned_stay():
     tuned = pd.read_csv(OUT / "questions_tuning.csv")
     stay = json.loads(tuned.loc[tuned["recall_after_5"].idxmax(), "stay"])
+    return tuple(stay) if isinstance(stay, list) else stay
+
+
+def why():
+    """After 5 questions: how small is the cloud, how far is its centre from the player's final spot, and what was asked?"""
+    s = Setup("val")
+    pool, vae, popularity = s.pool, s.vaes[0], np.log(s.counts)
+    final, _ = vae.encode(s.group.visible_thumbs)
+    own = np.bincount(pool.rows, popularity[pool.cols]) / np.diff(pool.indptr)
+    strategies = {"Random": Random(0), "Popular": Popular(s.counts), "Popular and divisive": Divisive(s.counts, s.dislike_rate),
+                  "Nearest, then jump": NearestThenJump(s.similarity, s.counts, tuned_stay()), "VAE's choice": Shrink(vae)}
+    rows = [{"strategy": "(all the player's older games)", "typical_reviews_of_asked_games": np.exp(own.mean()), "share_disliked": pool.disliked.mean()}]
+    for name, strategy in strategies.items():
+        order = play(strategy, pool, DECIDE_AT)
+        asked = pool.cols[order]
+        centre, width = vae.encode(answers_after(pool, order, DECIDE_AT))
+        alike = np.mean([s.similarity[asked[:, i], asked[:, j]] for i, j in itertools.combinations(range(DECIDE_AT), 2)], axis=0)
+        rows.append({"strategy": name, "typical_width": np.exp(np.log(width).mean()), "distance_to_final_spot": np.sqrt(((centre - final) ** 2).sum(1)).mean(),
+                     "typical_reviews_of_asked_games": np.exp(popularity[asked].mean()), "similarity_of_asked_games": alike.mean(), "share_disliked": pool.disliked[order].mean()})
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / "questions_why.csv", index=False)
+    print(table.round(4).to_string(index=False))
+
+
+def test():
+    margin = json.loads((OUT / "questions_rule.json").read_text())["margin"]
     s = Setup("test")
     fixed = {"Popular": Popular(s.counts), "Popular and divisive": Divisive(s.counts, s.dislike_rate),
-             "Nearest, then jump": NearestThenJump(s.similarity, s.counts, tuple(stay) if isinstance(stay, list) else stay)}
+             "Nearest, then jump": NearestThenJump(s.similarity, s.counts, tuned_stay())}
     curves, thumbs = {}, {}
     for v, vae in enumerate(s.vaes):
         for name, strategy in {**fixed, "VAE's choice": Shrink(vae)}.items():
@@ -155,4 +181,4 @@ def test():
 
 
 if __name__ == "__main__":
-    {"noise": noise, "tune": tune, "test": test}[sys.argv[1]]()
+    {"noise": noise, "tune": tune, "test": test, "why": why}[sys.argv[1]]()
