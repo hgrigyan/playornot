@@ -179,6 +179,17 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
 - *Results after 8 real answers* (or on request from 3): five games to play and like, with how many of the 100 versions agree; the want-to list, sorted; one hate-play warning with "was I right?"; and how hard the visitor is to please.
 - *Honest numbers:* the hate-play chance is corrected on validation players first, because the strongest warnings promise about twice too much.
 
+**6. Can the VAE learn from "I haven't played it"?** The page gets many of these answers, and today they teach the VAE nothing.
+
+- *Not tried: a plain retrain with an extra input.* Play is scored only on the reviews the VAE is shown, which keeps the cloud honest. Nothing in that score would reward listening to a "no", so it would learn to ignore it.
+- *Not tried again: moving the cloud by a hand-made rule.* It never reliably helped (see above).
+- *What we train:* the VAE stays frozen, and a small extra part learns which way each "no" should move the cloud. It is scored on the player's games that were **not** shown. Without a "no" it does nothing, so all earlier results stay exactly the same.
+  - *Plain step:* every game has its own learned direction, and the steps are added up.
+  - *Surprise step:* the same, but a "no" counts more if the VAE expected this player to play that game.
+- *Stand-in for a "no":* one of the 300 games the page asks about that the player never reviewed, half of the time close to the games shown, half of the time random. Real refusals are not in the data.
+- *Main score:* Recall@20 with 5 known games and 3 "no"s close to them, against only never suggesting those 3 games. Also checked: 1 and 8 close "no"s, and 3 random ones.
+- **Rule, written before training:** it is an *improvement* if the average lead is above **0.002** and the 95% range is above zero with each of the 3 VAEs (the rule of the question experiment). It is *safe* if no 95% range reaches below **-0.001**, in all four situations and with each VAE. The page uses it only if it is safe. Settings are chosen on validation players, and test players are used once.
+
 **Dropped:** the genre test. It would not improve anything, and its result was predictable.
 
 ## If the VAE loses
