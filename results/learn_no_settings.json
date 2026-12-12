@@ -1,0 +1,6 @@
+{
+ "surprise": true,
+ "lr": 0.003,
+ "weight_decay": 0.01,
+ "epochs": 2
+}

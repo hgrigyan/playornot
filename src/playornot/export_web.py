@@ -60,6 +60,14 @@ def answers_to_outputs(model, games, answers):
         return mu[0].cpu().numpy(), torch.exp(0.5 * logvar)[0].cpu().numpy(), play[0].cpu().numpy(), (torch.sigmoid(dislike) * torch.sigmoid(if_disliked))[0].cpu().numpy(), torch.sigmoid(dislike)[0].cpu().numpy()
 
 
+def askable_games(games, root=Path(".")):
+    """The games the page asks about, most famous first, which games it never shows, and how famous every game is."""
+    hidden = games["tags"].map(lambda tags: bool(ADULT & set(tags)) and bool(EXPLICIT & set(tags))).to_numpy()
+    # Famous on Steam itself. Our own review counts would not do: Counter-Strike has only 3% of its reviews in the data.
+    fame = pd.read_csv(root / "data" / "raw" / "games.csv", usecols=["app_id", "user_reviews"]).set_index("app_id")["user_reviews"].reindex(games["app_id"]).to_numpy()
+    return np.argsort(np.where(hidden, 1, -fame), kind="stable")[:ASKABLE], hidden, fame
+
+
 def main(root=Path(".")):
     reviews, players, games = load(root)
     train, val = (build_group(reviews, players, s, len(games)) for s in ("train", "val"))
@@ -75,10 +83,7 @@ def main(root=Path(".")):
     crowd = (centres[:: len(centres) // CROWD][:CROWD] - middle) @ flat.T
 
     counts = np.asarray(train.visible.sum(0)).ravel()
-    hidden = games["tags"].map(lambda tags: bool(ADULT & set(tags)) and bool(EXPLICIT & set(tags))).to_numpy()
-    # Famous on Steam itself. Our own review counts would not do: Counter-Strike has only 3% of its reviews in the data.
-    fame = pd.read_csv(root / "data" / "raw" / "games.csv", usecols=["app_id", "user_reviews"]).set_index("app_id")["user_reviews"].reindex(games["app_id"]).to_numpy()
-    askable = np.argsort(np.where(hidden, 1, -fame), kind="stable")[:ASKABLE]
+    askable, hidden, fame = askable_games(games, root)
     hate_rate = np.bincount(train.visible.indices, train.visible_thumbs.data * train.visible_a_lot.data, n)
     hate_rate = (hate_rate + 20 * hate_rate.sum() / counts.sum()) / (counts + 20)
     promised = model.score_hate_pairs(val.visible_thumbs, val.hidden_player, val.hidden_games)
