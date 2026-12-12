@@ -31,6 +31,26 @@ const make = (tag, props = {}, ...children) => {
 const button = (text, onclick) => make("button", { type: "button", textContent: text, onclick });
 const name = (game) => clean(reader.games[game]);
 
+// Fade the old question out and the new one in. If another change comes meanwhile, only the last one is shown.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let turn = 0;
+
+async function show(...nodes) {
+  const mine = ++turn;
+  if (!calm.matches && stage.childElementCount) {
+    stage.inert = true;
+    await stage.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-8px)" }], { duration: 170, easing: "ease-in", fill: "forwards" }).finished;
+    if (mine !== turn) return;
+  }
+  stage.getAnimations().forEach((a) => a.cancel());
+  stage.inert = false;
+  stage.replaceChildren(...nodes);
+  if (calm.matches) return;
+  // the question first, then its answers
+  [...stage.children].forEach((part, i) => part.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+    { duration: 380, delay: i * 90, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" }));
+}
+
 function saveForUndo() {
   history.push({ answers, never, inARow, jokes, asking, typed, next });
 }
@@ -48,7 +68,7 @@ function redraw() {
   const [mx, my] = reader.flatten(cloud.centre);
   const radius = Math.sqrt(spots.reduce((s, [x, y]) => s + (x - mx) ** 2 + (y - my) ** 2, 0) / spots.length / 2);
   const unsure = Math.min(1, Math.max(0, (radius - 0.36) / 0.42));
-  view.show(spots, 46 + 82 * unsure);
+  view.show(spots, 46 + 46 * unsure);
 }
 
 function answer(choice) {
@@ -75,13 +95,13 @@ function answer(choice) {
 
 function ask() {
   main.classList.remove("done");
-  if (!answers.length && asking === null) return stage.replaceChildren();
+  if (!answers.length && asking === null) return show();
   if (asking === null) asking = reader.nextQuestion(answers, never, inARow);
-  if (asking < 0) return showResults();
+  if (asking < 0) return showResults();   // every famous game has been asked about
   label.textContent = answers.length ? "Or name another game you’ve played" : "Name a game you’ve played";
   const choices = make("div", { className: "answers" }, ...ANSWERS.map((a) => button(a.text, () => answer(a))));
   if (!typed) choices.append(button("Never played it", () => answer(null)));
-  stage.replaceChildren(make("h2", { textContent: typed ? `${name(asking)}. And?` : `Have you played ${name(asking)}?` }), choices, controls());
+  return show(make("h2", { textContent: typed ? `${name(asking)}. And?` : `Have you played ${name(asking)}?` }), choices, controls());
 }
 
 function controls() {
@@ -96,11 +116,11 @@ function controls() {
 function joke() {
   const [title, line] = JOKES[jokes++ % JOKES.length];
   const keep = button("No, ask me more", ask);
-  stage.replaceChildren(make("h2", { textContent: title }), make("p", { textContent: line, style: "margin-top:.4rem" }),
+  show(make("h2", { textContent: title }), make("p", { textContent: line, style: "margin-top:.4rem" }),
     make("div", { className: "answers" }, button("Fine, I’ll name one myself", () => input.focus()), keep));
 }
 
-const people = (share) => `${Math.round(100 * share)}%`;
+const people = (share) => `${Math.min(99, Math.max(1, Math.round(100 * share)))}%`;   // nothing is ever certain
 
 function showResults() {
   const r = reader.results(answers, dice);
@@ -114,7 +134,7 @@ function showResults() {
   if (r.wants.length) side.append(wantList(r.wants));
   side.append(warning(r, []), make("section", {}, make("h2", { textContent: "How hard are you to please?" }), make("p", { textContent: picky(r.pickier) })));
 
-  stage.replaceChildren(
+  const shown = show(
     make("div", { className: "results" },
       make("section", {}, make("h2", { textContent: "You’d play these, and like them" }), play,
         make("p", { className: "note", textContent: "The number says how many of the 100 versions of you would play it." })),
@@ -122,7 +142,7 @@ function showResults() {
     make("div", { className: "after" },
       button("Keep going", () => { next = answers.length + 4; asking = null; ask(); }),
       button("Start over", startOver)));
-  stage.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  shown.then(() => stage.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "nearest" }));
 }
 
 function picky(share) {
@@ -209,8 +229,7 @@ function choose(game) {
   if (main.classList.contains("done")) next = answers.length + 1;
   asking = game;
   typed = true;
-  ask();
-  stage.querySelector("button")?.focus({ preventScroll: true });
+  ask().then(() => stage.querySelector("button")?.focus({ preventScroll: true }));
 }
 
 input.addEventListener("input", search);

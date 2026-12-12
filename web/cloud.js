@@ -79,7 +79,7 @@ export class CloudView {
   resize() {
     const { width, height } = this.canvas.getBoundingClientRect(), dense = Math.min(devicePixelRatio || 1, 2);
     if (!width) return;
-    Object.assign(this, { width, height, dense, unit: Math.min(width / 5.6, height / 5.1) });
+    Object.assign(this, { width, height, dense, unit: Math.min(width / 5.6, height / 5.7) });
     this.canvas.width = Math.round(width * dense);
     this.canvas.height = Math.round(height * dense);
     this.shapes = null;
@@ -142,8 +142,8 @@ export class CloudView {
     g.globalAlpha = 1;
     g.strokeStyle = this.colour.line;
     g.lineWidth = 1.3;
-    rings.forEach((ring, i) => (around(1 + push * (0.03 - i * 0.007)), g.stroke(ring)));   // the beat fades outwards
-    around(1 + push * 0.055);
+    rings.forEach((ring, i) => (around(1 + push * (0.018 - i * 0.005)), g.stroke(ring)));   // the beat fades outwards
+    around(1 + push * 0.038);
     g.fillStyle = this.colour.cloud;
     g.fill(blob);
     g.fillStyle = this.colour.dot;

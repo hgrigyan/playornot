@@ -116,22 +116,32 @@ export class MindReader {
     return this.best(taken, (b) => this.closeness(game, b));
   }
 
-  mostPopular(taken) {
-    return this.best(taken, (b) => this.askableCounts[b]);
+  mostFamous(taken) {
+    return this.best(taken, (b) => this.askableFame[b]);
+  }
+
+  // How far down the list of famous games we may go. It starts near the top, every real answer makes it a bit more
+  // adventurous, and every "never played it" brings it back towards the games everybody knows.
+  reach(answers, never, taken) {
+    let reach = Math.min(this.askable.length, Math.max(40, 100 + 20 * answers.length - 30 * never.length));
+    const left = () => this.askable.subarray(0, reach).reduce((n, g) => n + !taken.has(g), 0);
+    while (reach < this.askable.length && left() < 15) reach += 10;
+    return reach;
   }
 
   // Hayk's rule: close to the last game after a like, a jump away from disliked games after a dislike.
-  // Every third "never played it" in a row, fall back to the most popular game left.
+  // Every third "never played it" in a row, fall back to the most famous game left.
   nextQuestion(answers, never, neverInARow) {
     const taken = new Set([...answers.map((a) => a.game), ...never]), last = answers.at(-1);
     const told = new Set([...taken].map((g) => this.series[g]));   // one game per series, or it asks about four Batmans
     for (const g of this.askable) if (told.has(this.series[g])) taken.add(g);
-    if (!last || neverInARow % 3 === 2) return this.mostPopular(taken);
+    if (!last || neverInARow % 3 === 2) return this.mostFamous(taken);
+    for (const g of this.askable.subarray(this.reach(answers, never, taken))) taken.add(g);
     if (last.kind !== DISLIKED) return this.closest(last.game, taken);
     const liked = answers.filter((a) => a.kind !== DISLIKED), disliked = answers.filter((a) => a.kind === DISLIKED);
     const left = [...this.askable.keys()].filter((b) => !taken.has(this.askable[b]));
     const rank = (value) => new Map([...left].sort((a, b) => value(a) - value(b)).map((b, i) => [b, (i + 1) / left.length]));
-    const fit = rank(liked.length ? (b) => liked.reduce((s, a) => s + this.closeness(a.game, b), 0) : (b) => this.askableCounts[b]);
+    const fit = rank(liked.length ? (b) => liked.reduce((s, a) => s + this.closeness(a.game, b), 0) : (b) => this.askableFame[b]);
     const near = rank((b) => Math.max(...disliked.map((a) => this.closeness(a.game, b))));
     return this.best(taken, (b) => 0.3 * fit.get(b) - 0.7 * near.get(b));
   }

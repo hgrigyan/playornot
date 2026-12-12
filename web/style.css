@@ -52,7 +52,7 @@ input:focus { outline: none; border-color: var(--cloud); box-shadow: 0 3px 0 var
 #matches li[aria-selected="true"], #matches li:hover { background: var(--dot); color: var(--ink); }
 #matches li.none { cursor: default; background: none; color: inherit; }
 
-canvas { grid-area: cloud; width: 100%; height: clamp(17rem, 50vh, 32rem); display: block; }
+canvas { grid-area: cloud; width: 100%; height: clamp(17rem, 50vh, 32rem); display: block; margin-top: 0.5rem; }
 .done canvas { height: clamp(12rem, 30vh, 18rem); }
 
 #stage { grid-area: stage; text-align: center; min-height: 11rem; }
@@ -89,7 +89,7 @@ footer a { color: var(--ink); }
   .layers span + span b::before { content: "→"; margin-right: 0.5rem; }
   .layers b { font-size: 0.95rem; font-weight: 400; color: var(--soft); }
   form { margin-top: 1rem; }
-  canvas { height: 17rem; width: 100vw; margin: 0 -1.1rem; }
+  canvas { height: 17rem; width: 100vw; margin: 0.5rem -1.1rem 0; }
   .done canvas { height: 11rem; }
   .answers { gap: 0.1rem 1.3rem; }
   .count { text-align: center; margin: 1rem 0 0; }

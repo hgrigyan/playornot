@@ -169,10 +169,11 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
 
 **5. Finale: the mind reader.** A web page (`web/`) that runs the VAE in the visitor's browser, with no server.
 
-- *Start:* the visitor types one game they have played. Then it asks about the 300 best-known games, one at a time.
+- *Start:* the visitor types one game they have played. Then it asks about the 300 most famous games, one at a time, by their number of reviews on Steam itself.
 - *Five answers:* liked it, didn't like it, played it with no opinion, haven't but want to, never played it. "Want to" is treated like "played, opinion unknown", which is an assumption: the data has no wishlists. "Never" teaches the VAE nothing.
 - *Which question next:* Hayk's nearest-then-jump rule. In a simulated chat where "never played" is a possible answer, it did as well as any other strategy, and random questions did worst.
-- *The cloud:* 100 dots, each a possible version of the visitor drawn from their real cloud, flattened to the two directions in which players differ most (14% of all differences). Blob and contour lines both come from the density of the dots. Its heartbeat is fast while the VAE is unsure and calms down as the cloud shrinks.
+- *Only games people know:* after trying it, Hayk had never heard of most games it asked about. Now it starts with the 100 or so most famous games, goes 20 further down the list with every real answer, and 30 back up with every "never played it". On 12,000 validation players and 15 questions, the typical game asked about went from 185,000 to 563,000 reviews on Steam, and games with under 60,000 reviews went from 15% to none. The price: play Recall@20 fell from 0.074 to 0.070. The simulation cannot show whether visitors recognise more games, because it only knows who wrote a review.
+- *The cloud:* 100 dots, each a possible version of the visitor drawn from their real cloud, flattened to the two directions in which players differ most (14% of all differences). Blob and contour lines both come from the density of the dots. Its heartbeat is faster (92 beats a minute) while the VAE is unsure and calms down as the cloud shrinks.
 - *The page is the architecture,* top to bottom: 15,001 → 300 → 128 → 300 → 20,000, and 10,636,356 learned numbers.
 - *Results after 8 real answers* (or on request from 3): five games to play and like, with how many of the 100 versions agree; the want-to list, sorted; one hate-play warning with "was I right?"; and how hard the visitor is to please.
 - *Honest numbers:* the hate-play chance is corrected on validation players first, because the strongest warnings promise about twice too much.

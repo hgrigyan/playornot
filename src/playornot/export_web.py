@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 from sklearn.isotonic import IsotonicRegression
 
@@ -16,7 +17,7 @@ from playornot.questions import similarity_of_games
 from playornot.uncertainty import show_only
 from playornot.vae import VAEModel, vae_input
 
-ASKABLE = 300     # the demo only asks about this many best-known games
+ASKABLE = 300     # the demo only asks about this many best-known games, most famous first
 MOST = 40         # pickiness is prepared for up to this many answers
 CROWD = 500       # real training players drawn as faint dots (positions only)
 ADULT, EXPLICIT = {"Hentai", "NSFW"}, {"Sexual Content", "Nudity"}   # with one tag of each, a game is never suggested
@@ -75,7 +76,9 @@ def main(root=Path(".")):
 
     counts = np.asarray(train.visible.sum(0)).ravel()
     hidden = games["tags"].map(lambda tags: bool(ADULT & set(tags)) and bool(EXPLICIT & set(tags))).to_numpy()
-    askable = np.argsort(np.where(hidden, 1, -counts), kind="stable")[:ASKABLE]
+    # Famous on Steam itself. Our own review counts would not do: Counter-Strike has only 3% of its reviews in the data.
+    fame = pd.read_csv(root / "data" / "raw" / "games.csv", usecols=["app_id", "user_reviews"]).set_index("app_id")["user_reviews"].reindex(games["app_id"]).to_numpy()
+    askable = np.argsort(np.where(hidden, 1, -fame), kind="stable")[:ASKABLE]
     hate_rate = np.bincount(train.visible.indices, train.visible_thumbs.data * train.visible_a_lot.data, n)
     hate_rate = (hate_rate + 20 * hate_rate.sum() / counts.sum()) / (counts + 20)
     promised = model.score_hate_pairs(val.visible_thumbs, val.hidden_player, val.hidden_games)
@@ -89,7 +92,7 @@ def main(root=Path(".")):
         "toCloud": numpy(middle_in.weight), "toCloudBias": numpy(middle_in.bias), "fromCloud": numpy(middle_out.weight), "fromCloudBias": numpy(middle_out.bias),
         "outputs": outputs, "outputsScale": outputs_scale, "outputsBias": np.concatenate([numpy(last.bias)[:2 * n], numpy(last.bias)[3 * n:]]),
         "gameLogit": numpy(model.game_logit), "aLotLogit": numpy(model.a_lot_logit[1]), "hateRate": hate_rate,
-        "flat": flat, "flatMiddle": middle @ flat.T, "crowd": crowd, "askable": askable.astype(np.int16), "askableCounts": counts[askable],
+        "flat": flat, "flatMiddle": middle @ flat.T, "crowd": crowd, "askable": askable.astype(np.int16), "askableFame": fame[askable],
         "similar": np.round(255 * np.sqrt(similarity_of_games(train.visible)[:, askable])).astype(np.uint8),
         "correctX": curve[0], "correctY": curve[1], "pickiness": pickiness(train.visible_thumbs[:80_000]),
     }

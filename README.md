@@ -19,7 +19,9 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 
 ## Play it
 
-The mind reader is a web page that runs the trained VAE in your browser. From the project folder:
+**[hgrigyan.github.io/playornot](https://hgrigyan.github.io/playornot/)**
+
+The mind reader is a web page that runs the trained VAE in your browser. To run it yourself, from the project folder:
 
 ```bash
 python -m http.server 8732 --directory web     # then open http://localhost:8732
@@ -51,6 +53,12 @@ python -m pytest                                  # run the tests
 PYTHONPATH=src python -m playornot.preprocess     # about 2 minutes, writes data/processed
 PYTHONPATH=src python -m playornot.run_baselines  # about 1 hour on a CPU, writes results/
 PYTHONPATH=src python -m playornot.run_autoencoder  # about 15 minutes on a GPU, writes results/
+PYTHONPATH=src python -m playornot.run_vae          # the VAE, needs a GPU
+PYTHONPATH=src python -m playornot.run_questions    # the question experiment, needs the trained VAE
+PYTHONPATH=src python -m playornot.run_hate_play tune    # hate-play in three steps: tune,
+PYTHONPATH=src python -m playornot.run_hate_play noise   # train the 3 VAEs (the demo uses the first),
+PYTHONPATH=src python -m playornot.run_hate_play test    # and compare them with the averages
+PYTHONPATH=src python -m playornot.export_web       # packs the trained VAE for the web page
 jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
 ```
 

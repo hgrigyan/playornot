@@ -42,7 +42,7 @@ test("every real answer shrinks the cloud, and 'never played it' changes nothing
   for (let i = 1; i < sizes.length; i++) assert.ok(sizes[i] < sizes[i - 1]);
 });
 
-test("questions: close after a like, never twice, and popular when nothing lands", () => {
+test("questions: close after a like, never twice, and famous when nothing lands", () => {
   const answers = [{ game: id("Factorio"), kind: LIKED }];
   const first = reader.nextQuestion(answers, [], 0);
   assert.equal(reader.games[first], "RimWorld");
@@ -52,7 +52,19 @@ test("questions: close after a like, never twice, and popular when nothing lands
     assert.ok(!never.includes(next) && next !== id("Factorio"), "asked twice");
     never.push(next);
   }
-  assert.equal(reader.nextQuestion(answers, [], 2), reader.mostPopular(new Set([id("Factorio")])));
+  assert.equal(reader.nextQuestion(answers, [], 2), reader.mostFamous(new Set([id("Factorio")])));
+});
+
+test("every 'never played it' brings the questions back to more famous games", () => {
+  const start = [{ game: id("Factorio"), kind: LIKED }], rank = (g) => reader.askable.indexOf(g);
+  const reach = (answers, never) => reader.reach(answers, never, new Set());
+  assert.ok(reach(start, [1]) < reach(start, []) && reach([...start, ...start], []) > reach(start, []));
+  let never = [];
+  for (let i = 0; i < 4; i++) {
+    const next = reader.nextQuestion(start, never, 0);
+    assert.ok(rank(next) < reader.reach(start, never, new Set([...never, start[0].game])) + 20, `${reader.games[next]} is too obscure`);
+    never = [...never, next];
+  }
 });
 
 test("one series is asked about once", () => {
