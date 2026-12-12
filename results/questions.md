@@ -47,4 +47,4 @@ All pairs are in `questions_pairs.csv`.
 - **"Random" has a hidden advantage.** We only ask about games the player really reviewed. A random question about any
   of the 5,000 games would get a yes only 0.5% of the time, so in a real chat random questions would be hopeless.
 - Hayk's rule was tuned on how far it jumps. All six settings scored within 0.0005 of each other.
-- The VAE is ahead of EASE only for the first few questions (until 3 with random questions). From 6 on, EASE is ahead.
+- With random questions, the VAE is ahead of EASE for the first 4 questions, level at 5, and behind from 6 on.
