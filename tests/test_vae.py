@@ -85,7 +85,7 @@ def test_play_is_scored_on_shown_reviews_and_thumbs_on_all_of_them():
     kept = torch.tensor([True, True, False, False])
 
     def losses(play, dislike):
-        return vae_losses(play, dislike, torch.zeros(1, 4), rows, cols, disliked, a_lot, kept)
+        return vae_losses(play, dislike, torch.zeros(1, 4), torch.zeros(1, 4), rows, cols, disliked, a_lot, kept)
 
     play, dislike = torch.zeros(1, 4), torch.zeros(1, 4)
     base = losses(play, dislike)
@@ -96,10 +96,43 @@ def test_play_is_scored_on_shown_reviews_and_thumbs_on_all_of_them():
     assert shown_play_changed["play"] < base["play"]                         # shown games are scored for play
 
 
-def test_played_a_lot_is_scored_only_on_shown_reviews():
-    rows, cols = torch.zeros(2, dtype=torch.long), torch.arange(2)
-    kept = torch.tensor([True, False])
-    a_lot_logits = torch.zeros(1, 2)
-    base = vae_losses(torch.zeros(1, 2), torch.zeros(1, 2), a_lot_logits, rows, cols, torch.zeros(2), torch.ones(2), kept)["a_lot"]
-    moved = vae_losses(torch.zeros(1, 2), torch.zeros(1, 2), a_lot_logits.index_fill(1, torch.tensor([1]), 5.0), rows, cols, torch.zeros(2), torch.ones(2), kept)["a_lot"]
-    assert moved == pytest.approx(base)
+def test_a_lot_if_disliked_is_scored_on_disliked_games_only_and_the_other_on_liked_ones():
+    # Game 0 was liked, game 1 disliked and hidden from the input. Hidden reviews count here too.
+    rows, cols, kept = torch.zeros(2, dtype=torch.long), torch.arange(2), torch.tensor([True, False])
+    disliked, a_lot, zero = torch.tensor([0.0, 1.0]), torch.ones(2), torch.zeros(1, 2)
+
+    def a_lot_loss(if_liked, if_disliked):
+        return vae_losses(zero, zero, if_liked, if_disliked, rows, cols, disliked, a_lot, kept)["a_lot"]
+
+    at_game = lambda game: zero.index_fill(1, torch.tensor([game]), 5.0)
+    base = a_lot_loss(zero, zero)
+    assert a_lot_loss(at_game(1), zero) == base and a_lot_loss(zero, at_game(0)) == base   # the answer that does not apply is ignored
+    assert a_lot_loss(at_game(0), zero) < base and a_lot_loss(zero, at_game(1)) < base     # the one that applies is scored
+
+
+def test_hate_play_learns_that_disliking_and_playing_a_lot_go_together():
+    thumbs = clustered()
+    a_lot = thumbs.copy()   # everyone plays exactly the games they dislike a lot, and no others
+    model = small_vae().fit(thumbs, a_lot=a_lot)
+    test = clustered(seed=1)
+    player = np.repeat(np.arange(test.shape[0]), np.diff(test.indptr))
+    dislike, hate = model.score_pairs(test, player, test.indices), model.score_hate_pairs(test, player, test.indices)
+    assert np.allclose(hate, dislike, atol=0.05)            # so the chance of hate-play is the chance of a dislike
+    assert (hate <= dislike + 1e-6).all()                   # and it can never be higher
+
+
+def test_untrained_a_lot_answers_are_exactly_the_game_averages():
+    thumbs = clustered()
+    a_lot = thumbs.copy()
+    a_lot.data = ((thumbs.indices + thumbs.data) % 2 == 0).astype(np.float32)
+    model = small_vae(epochs=0).fit(thumbs, a_lot=a_lot)
+    last = model.net.decoder[-1]
+    with torch.no_grad():   # silence the network, so only the built-in averages remain
+        last.weight[20:] = 0
+        last.bias[20:] = 0
+    game = np.arange(20)
+    hate = model.score_hate_pairs(thumbs[:1], np.zeros(20, int), game) / model.score_pairs(thumbs[:1], np.zeros(20, int), game)
+    bad = thumbs.data > 0.5
+    overall = a_lot.data[bad].mean()
+    count = np.bincount(thumbs.indices[bad], minlength=20)
+    assert np.allclose(hate, (np.bincount(thumbs.indices[bad], a_lot.data[bad], 20) + 20 * overall) / (count + 20), atol=1e-5)

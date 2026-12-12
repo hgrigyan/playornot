@@ -9,12 +9,15 @@ Scoring play on all of a player's reviews would make it as confident after 2 rev
 
 Thumbs are scored on all of the player's reviews, hidden ones included. Scored only on shown reviews,
 the model learned to copy the thumbs it was given, which says nothing about new games.
+
+"Played a lot" has two answers per game: if the player likes it, and if they dislike it. The chance of hate-play is
+then exactly (chance of a dislike) x (chance of playing a lot, if disliked), without assuming the two are unrelated.
 """
 import numpy as np
 import torch
 from torch import nn
 
-from playornot.autoencoder import AutoencoderModel
+from playornot.autoencoder import GAME_PRIOR, AutoencoderModel
 
 KL_WARMUP_EPOCHS = 3      # the KL term is phased in over this many passes through the data
 OPINION_UNKNOWN = 0.1     # share of shown reviews whose thumb is hidden, so "played, opinion unknown" is learned
@@ -45,19 +48,20 @@ def vae_input(rows, cols, disliked, unknown, n_rows, n_games):
     return x, shown, n_known, torch.bincount(rows[known], weights=disliked[known], minlength=n_rows)
 
 
-def vae_losses(play, dislike, a_lot_logits, rows, cols, disliked, a_lot, kept):
+def vae_losses(play, dislike, a_lot_if_liked, a_lot_if_disliked, rows, cols, disliked, a_lot, kept):
     """Each part of the rebuild error, summed over each player's reviews and averaged over players.
 
     play:   only the shown (kept) reviews, so that the cloud's width reflects how much was shown
     thumbs: all reviews, so that the model must predict thumbs instead of copying the shown ones
-    a_lot:  only the shown reviews
+    a_lot:  all reviews, each scored on the answer that applies (if liked, or if disliked)
     """
     n_rows = play.shape[0]
     bce = nn.functional.binary_cross_entropy_with_logits
+    a_lot_logits = torch.where(disliked > 0.5, a_lot_if_disliked[rows, cols], a_lot_if_liked[rows, cols])
     return {
         "play": -torch.log_softmax(play, dim=1)[rows[kept], cols[kept]].sum() / n_rows,
         "thumbs": bce(dislike[rows, cols], disliked, reduction="sum") / n_rows,
-        "a_lot": bce(a_lot_logits[rows[kept], cols[kept]], a_lot[kept], reduction="sum") / n_rows,
+        "a_lot": bce(a_lot_logits, a_lot, reduction="sum") / n_rows,
     }
 
 
@@ -66,16 +70,15 @@ class VAENetwork(nn.Module):
         super().__init__()
         self.n_games, self.latent = n_games, latent
         self.encoder = nn.Sequential(nn.Linear(3 * n_games + 1, hidden), nn.Tanh(), nn.Dropout(dropout), nn.Linear(hidden, 2 * latent))
-        self.decoder = nn.Sequential(nn.Linear(latent, hidden), nn.Tanh(), nn.Dropout(dropout), nn.Linear(hidden, 3 * n_games))
+        self.decoder = nn.Sequential(nn.Linear(latent, hidden), nn.Tanh(), nn.Dropout(dropout), nn.Linear(hidden, 4 * n_games))
 
     def encode(self, x):
         out = self.encoder(x)
         return out[:, :self.latent], out[:, self.latent:]   # centre, log of the squared width
 
     def decode(self, z):
-        out = self.decoder(z)
-        n = self.n_games
-        return out[:, :n], out[:, n:2 * n], out[:, 2 * n:]   # play, thumbs-down correction, played a lot
+        """Four numbers per game: play, thumbs-down correction, and the "a lot" corrections if liked and if disliked."""
+        return self.decoder(z).split(self.n_games, dim=1)
 
 
 class VAEModel(AutoencoderModel):
@@ -90,12 +93,27 @@ class VAEModel(AutoencoderModel):
         del self._a_lot
         return self
 
+    def _learn_averages(self, thumbs):
+        """Also: how often each game is played a lot, separately among players who liked and who disliked it."""
+        super()._learn_averages(thumbs)
+        self.a_lot_logit = []
+        for wanted in (0, 1):
+            if self._a_lot is None:
+                rate = np.full(thumbs.shape[1], 0.5)
+            else:
+                mine = (thumbs.data > 0.5) == wanted
+                a_lot, games = self._a_lot.cpu().numpy()[mine], thumbs.indices[mine]
+                count = np.bincount(games, minlength=thumbs.shape[1])
+                rate = (np.bincount(games, a_lot, thumbs.shape[1]) + GAME_PRIOR * a_lot.mean()) / (count + GAME_PRIOR)
+                rate = np.clip(rate, 1e-6, 1 - 1e-6)
+            self.a_lot_logit.append(torch.as_tensor(np.log(rate / (1 - rate)), dtype=torch.float32, device=self.device))
+
     def _network(self, n_games):
         return VAENetwork(n_games, self.hidden, self.latent, self.dropout)
 
     def _decode(self, z, shown, n_known, known_disliked):
-        play, correction, a_lot = self.net.decode(z)
-        return play, correction + self._averages(n_known, known_disliked), a_lot
+        play, correction, if_liked, if_disliked = self.net.decode(z)
+        return play, correction + self._averages(n_known, known_disliked), if_liked + self.a_lot_logit[0], if_disliked + self.a_lot_logit[1]
 
     def _training_loss(self, players, generator, progress):
         rows, entry = self.reviews.entries(players)
@@ -105,14 +123,14 @@ class VAEModel(AutoencoderModel):
         x, *counts = vae_input(rows[kept], cols[kept], disliked[kept], unknown[kept], len(players), self.net.n_games)
         mu, logvar = self.net.encode(x)
         z = mu + torch.randn(mu.shape, generator=generator, device=self.device) * torch.exp(0.5 * logvar)
-        play, dislike, a_lot = self._decode(z, *counts)
+        outputs = self._decode(z, *counts)
         a_lot_targets = torch.zeros_like(disliked) if self._a_lot is None else self._a_lot[entry]
-        parts = vae_losses(play, dislike, a_lot, rows, cols, disliked, a_lot_targets, kept)
+        parts = vae_losses(*outputs, rows, cols, disliked, a_lot_targets, kept)
         loss = parts["play"] + self.like_weight * parts["thumbs"] + self.beta * kl_scale(progress) * kl_divergence(mu, logvar).mean()
         return loss if self._a_lot is None else loss + parts["a_lot"]
 
     def _predict(self, part, weights=None):
-        """Decode the centre of each player's cloud: play scores, thumbs-down and played-a-lot log-odds."""
+        """Decode the centre of each player's cloud: play scores, then log-odds of a thumbs down, and of "a lot" if liked and if disliked."""
         x, mu, _ = self._encode_batch(part)
         return self._decode(mu, *x[1:])
 
@@ -135,6 +153,11 @@ class VAEModel(AutoencoderModel):
             widths.append(torch.exp(0.5 * logvar).cpu().numpy())
         return np.vstack(centres), np.vstack(widths)
 
+    def score_hate_pairs(self, thumbs, player, game, ages=None):
+        """Chance that each (player, game) pair is hate-play: disliked and still played a lot."""
+        return self.score_pairs(thumbs, player, game, ages) * self._chance(3, thumbs, player, game, ages)
+
     def score_a_lot_pairs(self, thumbs, player, game, ages=None):
-        """Chance that each (player, game) pair is played a lot."""
-        return self._chance(2, thumbs, player, game, ages)
+        """Chance that each (player, game) pair is played a lot, liked or not."""
+        liked = 1 - self.score_pairs(thumbs, player, game, ages)
+        return self.score_hate_pairs(thumbs, player, game, ages) + liked * self._chance(2, thumbs, player, game, ages)

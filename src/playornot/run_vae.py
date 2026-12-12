@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import spearmanr
 
+from playornot.hate_play import within_game_auc
+from playornot.metrics import player_weighted_pr_auc
 from playornot.run_autoencoder import MAX_EPOCHS, SPACE, TRIALS, tune
 from playornot.vae import VAEModel
 
@@ -27,9 +29,17 @@ def describe_clouds(model, val):
     return {"used_dimensions": int(used.sum()), "width_vs_reviews": float(spearmanr(typical, reviews).statistic) if varies else float("nan")}
 
 
+def describe_vae(model, val):
+    """The clouds, and how well hate-play is guessed. For information only: the choice of settings never looks at these."""
+    hate = val.hidden_disliked * val.hidden_a_lot
+    guesses = model.score_hate_pairs(val.visible_thumbs, val.hidden_player, val.hidden_games)
+    return {**describe_clouds(model, val), "hate_pr_auc": player_weighted_pr_auc(val.hidden_player, hate, guesses),
+            "hate_within_game": within_game_auc(val.hidden_games, hate, guesses)}
+
+
 def main(root=Path("."), trials=TRIALS, max_epochs=MAX_EPOCHS, device=None):
     return tune(root, "vae", "VAE", VAEModel, VAE_SPACE, trials, max_epochs, device,
-                fit_inputs=lambda train: {"a_lot": train.visible_a_lot}, describe=describe_clouds)
+                fit_inputs=lambda train: {"a_lot": train.visible_a_lot}, describe=describe_vae)
 
 
 if __name__ == "__main__":
