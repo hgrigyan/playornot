@@ -4,6 +4,22 @@ Can a model learn your taste in games from a few questions, and warn you about t
 
 PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places each player in a "taste space", knows how unsure it is about them, and uses that to choose what to ask next. The full plan is in [docs/design.md](docs/design.md).
 
+## Who did what
+
+**All of the code was written by Claude, an AI assistant.** The ideas, decisions and testing below are Hayk Grigoryan's:
+
+- **The topic:** taste in games, learned from Steam reviews with a VAE, with hate-play as the most important part.
+- **The question rule:** ask about a game close to the ones you like, and after a "no" jump to something far away that could still suit you.
+- **What "played a lot" means:** compared with the typical playtime of that game, not a fixed number of hours.
+- **Two of the six answers:** "haven't, but I want to" and "haven't, and I don't want to".
+- **Hate-play inside the VAE:** let it learn this itself instead of multiplying two separate guesses.
+- **Fair comparisons:** measure luck before deciding what counts as a win, give every method the same tuning and the same players, and compare computing cost.
+- **The look of the web page:** the shrinking cloud of dots instead of a progress bar, the contour lines, the heartbeat, the purple and the joke.
+- **Testing by playing:** found that it asked about games nobody knows, changed questions too abruptly and suggested unwanted games.
+- **What to leave out:** the genre test, hours that would be peeking, and ideas that failed their test.
+
+The full list, including the ideas that did not work: [docs/DECISIONS.md](docs/DECISIONS.md).
+
 ## Roadmap
 
 - [x] Explore the data: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb)
@@ -16,7 +32,7 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 - [x] Hate-play: [results/hate_play.md](results/hate_play.md)
 - [x] Live demo: a [mind reader](web/) that runs in the browser
 - [x] Learning from "I haven't played it" (no real gain, not used): [results/learn_no.md](results/learn_no.md)
-- [ ] Final notebook
+- [x] Final notebook, the whole story in one place: [notebooks/02_playornot.ipynb](notebooks/02_playornot.ipynb)
 
 ## Play it
 
@@ -61,7 +77,7 @@ PYTHONPATH=src python -m playornot.run_hate_play noise   # train the 3 VAEs (the
 PYTHONPATH=src python -m playornot.run_hate_play test    # and compare them with the averages
 PYTHONPATH=src python -m playornot.run_learn_no tune     # the learned step for games people haven't played (then test)
 PYTHONPATH=src python -m playornot.export_web       # packs the trained VAE for the web page
-jupyter lab                                       # the EDA notebook needs about 10 GB of free memory
+jupyter lab                                       # the notebooks. The EDA one needs about 10 GB of free memory
 ```
 
 In PowerShell, run `$env:PYTHONPATH = "src"` first and leave out the `PYTHONPATH=src` part.
@@ -77,4 +93,4 @@ In PowerShell, run `$env:PYTHONPATH = "src"` first and leave out the `PYTHONPATH
 | `notebooks` | Notebooks with their outputs |
 | `results` | Scores of every model |
 
-See [docs/AI_USAGE.md](docs/AI_USAGE.md) for how AI was used in this project.
+See [docs/AI_USAGE.md](docs/AI_USAGE.md) for how AI was used, and [docs/DECISIONS.md](docs/DECISIONS.md) for what Hayk decided.

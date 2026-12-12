@@ -187,7 +187,8 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
   - *Surprise step:* the same, but a "no" counts more if the VAE expected this player to play that game. This one won on validation players.
 - *Stand-in for a "no":* one of the 300 games the page asks about that the player had not reviewed. Real refusals are not in the data.
 - *Main score:* Recall@20 with 5 known games and 3 "no"s close to them, against only never suggesting those 3 games. Also checked: 1 and 8 close "no"s, and 3 random ones.
-- **Rule, written before training:** it is an *improvement* if the average lead is above **0.002** and the 95% range is above zero with each of the 3 VAEs (the rule of the question experiment). It is *safe* if no 95% range reaches below **-0.001**, in all four situations and with each VAE. The page uses it only if it is safe.
+- **Rule, written before training:** it is an *improvement* if the average lead is above **0.002** and the 95% range is above zero with each of the 3 VAEs (the rule of the question experiment). It is *safe* if no 95% range reaches below **-0.001**, in all four situations and with each VAE. The page uses it only if it is safe. Settings are chosen on validation players, and test players are used once.
+- *Broken once:* test players were used **twice**, because the first exam gave part of the answer away. The limits above did not change.
 - *Result* (`results/learn_no.md`): **not an improvement, and just not safe.** So the page does not use it.
 
 **Dropped:** the genre test. It would not improve anything, and its result was predictable.
@@ -208,7 +209,7 @@ The command that reran each tuning is named next to its table.
 
 ## Schedule
 
-The course deadline has passed, and the project continues without one. Left to do: the live demo, then the final notebook.
+The course deadline has passed, and the project continues without one. Everything in this plan is done, including the live demo and the final notebook.
 
 ## Known limits
 
