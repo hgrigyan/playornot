@@ -10,8 +10,8 @@ PlayOrNot trains a variational autoencoder (VAE) on Steam reviews. It places eac
 - [x] Fill in missing tags, clean and split the data
 - [x] Baselines, tuned the same way: [results/baselines.md](results/baselines.md)
 - [x] Plain autoencoder: [results/autoencoder.md](results/autoencoder.md)
-- [ ] VAE, with the like weight and other settings tuned by random search
-- [ ] Check that the uncertainty is real (again after tuning)
+- [x] VAE, with the like weight and other settings tuned by random search: [results/vae.md](results/vae.md)
+- [x] Check that the uncertainty is real, after tuning: [results/uncertainty.md](results/uncertainty.md)
 - [ ] **Reminder, right after the VAE is trained and before drawing the map:** genre test. Can a small classifier guess a game's tags only from where the VAE placed it?
 - [ ] Question experiment
 - [ ] Taste map and live demo

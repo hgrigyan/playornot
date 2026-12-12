@@ -113,6 +113,8 @@ This is a project about an idea, not a study of recommenders, so the baselines a
 
 **2. Is the uncertainty real?** The cloud should shrink as reviews are added, and confident predictions should be right more often. We repeat this after tuning, because a high like weight can cause overconfidence.
 
+*Result* (`results/uncertainty.md`): clouds shrink and predictions improve with every extra review. But between players with equally many reviews, a narrower cloud does not mean better play predictions, so that check failed. The model's confidence in its own top 20 does track real hits. Clouds are about a quarter too narrow.
+
 **3. Question strategies.** For test players with at least 20 reviews, hide the latest 30% for scoring and ask up to 10 questions about the older ones.
 
 | Strategy | Rule |
