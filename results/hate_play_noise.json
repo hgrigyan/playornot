@@ -1,0 +1,20 @@
+{
+ "pr_auc": {
+  "vaes": [
+   0.11099812016423247,
+   0.11190486726231717,
+   0.11064188950210696
+  ],
+  "largest_gap_between_trained_vaes": 0.0012629777602102127,
+  "largest_half_width_from_redrawing_players": 0.0034756497689676837
+ },
+ "within_game": {
+  "vaes": [
+   0.6956831573389355,
+   0.6962167797598307,
+   0.698428142494581
+  ],
+  "largest_gap_between_trained_vaes": 0.002744985155645474,
+  "largest_half_width_from_redrawing_players": 0.005815857584096688
+ }
+}

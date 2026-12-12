@@ -81,7 +81,7 @@ Training stops early when Recall@20 on 10,000 validation players stops improving
 
 - **Play:** only the reviews it is shown, added up, which keeps the clouds honest.
 - **Thumbs down:** all of the player's reviews, hidden ones included. Scored only on shown reviews, the VAE learned to copy the thumbs in its input: across 10 tries, a higher like weight meant a worse thumbs score on new games (correlation −0.92), and the best was 0.804 ROC-AUC, below the plain averages. With the same 10 settings scored on all reviews, every try reached 0.815–0.825, and cloud width still tracked review count (−0.95 for the winner, unchanged). Only the two tries with an extreme like weight (12 and 23) lost some of it (about −0.78).
-- **Played a lot:** only shown reviews. It cannot be copied, because it is not part of the input.
+- **Played a lot:** all reviews, with two answers per game (if liked, if disliked), each starting from the game's average. At first it was one answer, scored on shown reviews only. Retrained with the same 10 settings, play, thumbs and clouds did not change.
 
 ### What counts as success for the VAE
 
@@ -156,9 +156,18 @@ Otherwise it is a tie. This rule was committed before any strategy was compared.
 - Thumbs (ROC-AUC and PR-AUC) are always reported as a second score, next to the baselines.
 - If a strategy or the VAE turns out clearly better at thumbs, we report it as a separate finding. The main score does not change after we see results.
 
-**4. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
+**4. Hate-play.** For each hidden review of a test player, guess whether it is hate-play (thumbs down, and played a lot).
 
-**5. Finale.** A taste map, a blend between two players, and a live question session.
+- *How the VAE does it:* chance of a dislike × chance of playing it a lot **if disliked**. Both come from the VAE, and the second is learned from disliked games only, so nothing assumes that the two are unrelated.
+- *Rivals:* each game's own hate-play rate, and the averages (how disliked is the game, how critical is the player, how many of the game's haters played it a lot). Each gets 10 tuning tries on validation players.
+- *Hours of the player's older games are not used by any model,* because they include play after the cut-off. The averages with those hours are shown only as "what you would get by peeking".
+- *Main score:* PR-AUC, because only about 2% of reviews are hate-play.
+- *Is it personal?* Of two people who played the same game, one a hate-player: how often does that one get the higher chance? Knowing only the game scores exactly 0.5.
+- **When a lead counts as a win:** it must hold with each of 3 trained VAEs (95% range above zero) and be more than **0.0035** for PR-AUC, or **0.006** for "is it personal?". These are the largest effects of luck measured on validation players (`results/hate_play_noise.json`). The rule was committed before the test run.
+
+**5. Genre test.** After the VAE is trained and before the taste map is drawn: can a small classifier guess a game's tags only from where the VAE placed it? If yes, the model discovered genres without being told about them.
+
+**6. Finale.** A taste map, a blend between two players, and a live question session.
 
 ## If the VAE loses
 

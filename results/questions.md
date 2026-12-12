@@ -48,3 +48,5 @@ All pairs are in `questions_pairs.csv`.
   of the 5,000 games would get a yes only 0.5% of the time, so in a real chat random questions would be hopeless.
 - Hayk's rule was tuned on how far it jumps. All six settings scored within 0.0005 of each other.
 - With random questions, the VAE is ahead of EASE for the first 4 questions, level at 5, and behind from 6 on.
+
+*Made at commit 45e2afb, with the VAE from before it learned hate-play. That VAE had the same settings and the same play, thumbs and cloud scores.*
